@@ -1,0 +1,342 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+)
+
+var (
+	version       = "dev"
+	defaultEngine string
+	defaultMartty string
+	// service-version header the desktop client sends; keep it identical.
+	defaultVersion = "2.6.1"
+	// clientVersion is stamped with the desktop deb version at build time and
+	// sent in login/refresh device payloads, matching what the GUI reports.
+	clientVersion = "0.0.0"
+)
+
+// The bridge keeps the engine's whole XDG tree under one state root so the
+// OpenCode-shaped storage (sessions, auth, config, logs) stays inside the
+// account or instance that owns it.
+type localState struct {
+	home       string // bridge state root
+	engineRoot string // XDG_* root handed to the engine process
+	configPath string // MOBILECLAW_CONFIG_PATH (engine.json)
+	tokenPath  string // bridge-owned token store
+	logDir     string
+}
+
+func main() {
+	args := os.Args[1:]
+	if strings.HasSuffix(filepath.Base(os.Args[0]), "-resume") {
+		args = append([]string{"--resume"}, args...)
+	}
+	if len(args) == 1 {
+		switch args[0] {
+		case "--acp-proxy-version":
+			fmt.Println(version)
+			return
+		case "--version", "-V":
+			fmt.Printf("mobileclaw-acp %s\n", version)
+			return
+		case "--help", "-h":
+			usage()
+			return
+		}
+	}
+
+	state, err := prepareState()
+	if err != nil {
+		fatal(err)
+	}
+	if len(args) > 0 {
+		switch args[0] {
+		case "--login":
+			if err := loginQR(state); err != nil {
+				fatal(err)
+			}
+			return
+		case "--login-status":
+			if err := printLoginStatus(state); err != nil {
+				fatal(err)
+			}
+			return
+		case "--logout":
+			if err := logout(state); err != nil {
+				fatal(err)
+			}
+			return
+		case "--acp":
+			resumeID, rest, err := takeResume(args[1:])
+			if err != nil {
+				fatal(err)
+			}
+			if err := serveACP(state, resumeID, rest); err != nil {
+				fatal(err)
+			}
+			return
+		case "--resume":
+			if len(args) < 2 {
+				fatal(errors.New("usage: mobileclaw-acp --resume <session-id> [-- <tui args>]"))
+			}
+			if err := runTUI(state, args[1], args[2:]); err != nil {
+				fatal(err)
+			}
+			return
+		}
+	}
+	resumeID, rest, err := takeResume(args)
+	if err != nil {
+		fatal(err)
+	}
+	if err := runTUI(state, resumeID, rest); err != nil {
+		fatal(err)
+	}
+}
+
+func usage() {
+	fmt.Println(`mobileclaw-acp — terminal and ACP client for the MobileClaw agent engine
+
+USAGE:
+  mobileclaw-acp                 open the terminal UI
+  mobileclaw-acp --resume <id>   resume an engine session in the terminal UI
+  mobileclaw-acp --acp           speak ACP over stdio (used by WebMux)
+  mobileclaw-acp --login         log in by scanning a QR code in the terminal
+  mobileclaw-acp --login-status  show whether a usable token is present
+  mobileclaw-acp --logout        forget the bridge's own login
+  mobileclaw-acp --version       print the version
+  mobileclaw-acp --help          print this help
+
+STATE:
+  Multi-instance runs keep state under the instance HOME (~/.mobileclaw-acp).
+  Direct runs keep state under $XDG_STATE_HOME/mobileclaw-acp, independent
+  from both the desktop client and other accounts. MOBILECLAW_ACP_HOME
+  overrides the root. Login tokens live in <root>/bridge/token.json; the
+  desktop client's own ~/.config/com.cmss.mobileclaw-desktop/config.json is
+  reused read-only when it holds a valid token.`)
+}
+
+func fatal(err error) {
+	fmt.Fprintln(os.Stderr, "mobileclaw-acp:", err)
+	os.Exit(2)
+}
+
+func prepareState() (localState, error) {
+	home := os.Getenv("MOBILECLAW_ACP_HOME")
+	if home == "" {
+		if os.Getenv("MULTI_INSTANCE") != "" {
+			dir, err := os.UserHomeDir()
+			if err != nil {
+				return localState{}, err
+			}
+			home = filepath.Join(dir, ".mobileclaw-acp")
+		} else {
+			base := os.Getenv("XDG_STATE_HOME")
+			if base == "" {
+				dir, err := os.UserHomeDir()
+				if err != nil {
+					return localState{}, err
+				}
+				base = filepath.Join(dir, ".local", "state")
+			}
+			home = filepath.Join(base, "mobileclaw-acp")
+		}
+	}
+
+	state := localState{
+		home:       home,
+		engineRoot: filepath.Join(home, "engine"),
+		configPath: filepath.Join(home, "engine.json"),
+		tokenPath:  filepath.Join(home, "bridge", "token.json"),
+		logDir:     filepath.Join(home, "log"),
+	}
+	for _, dir := range []string{
+		state.home,
+		filepath.Join(state.engineRoot, "data"),
+		filepath.Join(state.engineRoot, "config"),
+		filepath.Join(state.engineRoot, "state"),
+		filepath.Join(state.engineRoot, "cache"),
+		state.logDir,
+		filepath.Dir(state.tokenPath),
+	} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return localState{}, err
+		}
+	}
+	return state, nil
+}
+
+func takeResume(args []string) (string, []string, error) {
+	rest := make([]string, 0, len(args))
+	resumeID := ""
+	for i := 0; i < len(args); i++ {
+		if args[i] != "--resume" {
+			rest = append(rest, args[i])
+			continue
+		}
+		if i+1 >= len(args) {
+			return "", nil, errors.New("--resume requires a session id")
+		}
+		if resumeID != "" {
+			return "", nil, errors.New("--resume may only be given once")
+		}
+		resumeID = args[i+1]
+		i++
+	}
+	return resumeID, rest, nil
+}
+
+func enginePaths() (node string, engineJS string, err error) {
+	if path := os.Getenv("MOBILECLAW_ACP_ENGINE_DIR"); path != "" {
+		return filepath.Join(path, "node"), filepath.Join(path, "engine-node.js"), nil
+	}
+	if defaultEngine != "" {
+		return filepath.Join(defaultEngine, "node"), filepath.Join(defaultEngine, "engine-node.js"), nil
+	}
+	return "", "", errors.New("engine is not configured (build with mobileclaw-engine, or set MOBILECLAW_ACP_ENGINE_DIR)")
+}
+
+func marttyBinary() (string, error) {
+	if path := os.Getenv("MOBILECLAW_ACP_MARTTY"); path != "" {
+		return path, nil
+	}
+	if defaultMartty != "" {
+		return defaultMartty, nil
+	}
+	return "", errors.New("Martty binary is not configured (set MOBILECLAW_ACP_MARTTY)")
+}
+
+func runTUI(state localState, resumeID string, args []string) error {
+	martty, err := marttyBinary()
+	if err != nil {
+		return err
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	argv := []string{
+		martty,
+		"--agent", self,
+		"--agent-arg", "--acp",
+		"--session-root", filepath.Join(state.home, "martty", "sessions"),
+	}
+	if resumeID != "" {
+		argv = append(argv, "--session-id", resumeID)
+	}
+	argv = append(argv, args...)
+
+	env := withEnv(os.Environ(), "MOBILECLAW_ACP_HOME", state.home)
+	if resumeID != "" {
+		env = withEnv(env, "MOBILECLAW_ACP_RESUME_SESSION", resumeID)
+	}
+	return syscall.Exec(martty, argv, env)
+}
+
+func withEnv(env []string, key, value string) []string {
+	prefix := key + "="
+	out := make([]string, 0, len(env)+1)
+	for _, item := range env {
+		if !strings.HasPrefix(item, prefix) {
+			out = append(out, item)
+		}
+	}
+	return append(out, prefix+value)
+}
+
+func serveACP(state localState, resumeID string, args []string) error {
+	if len(args) > 0 {
+		return fmt.Errorf("unexpected arguments after --acp: %s", strings.Join(args, " "))
+	}
+	refreshIfNeeded(state)
+
+	// Token plumbing: the desktop client's own login is read by the engine
+	// itself (DesktopConfig), so it needs no wiring. A bridge-owned token
+	// (token.json or MOBILECLAW_ACP_TOKEN) is stamped into the workspace
+	// engine.json instead, because the engine only falls back to
+	// DesktopConfig when no provider apiKey is configured.
+	token, source := tokenSource(state)
+	switch {
+	case token == "":
+		fmt.Fprintln(os.Stderr, "mobileclaw-acp: no login token; prompts will fail until `mobileclaw-acp --login`")
+	case source == "desktop login (~/.config/com.cmss.mobileclaw-desktop)":
+		// engine reads it natively
+	default:
+		if err := materializeEngineToken(state, token); err != nil {
+			return err
+		}
+	}
+
+	engine, err := startEngine(state)
+	if err != nil {
+		return err
+	}
+	defer engine.Stop()
+
+	// ACP clients stop the agent with a signal; WebMux SIGTERMs the PTY root.
+	// The engine child is not in our process tree beyond the direct child, so
+	// take it down here instead of leaving an orphan server behind.
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	go func() {
+		sig := <-sigCh
+		fmt.Fprintln(os.Stderr, "mobileclaw-acp:", sig, "- stopping engine")
+		engine.Stop()
+		os.Exit(143)
+	}()
+
+	proxy := newACPProxy(engine, state)
+	if resumeID != "" {
+		proxy.resumeSession = resumeID
+	}
+	events := engine.StartEvents()
+	go proxy.pumpEvents(events)
+	if err := proxy.serve(os.Stdin, os.Stdout); err != nil {
+		return err
+	}
+	return engine.Wait()
+}
+
+// materializeEngineToken stamps a bridge-owned token into engine.json as the
+// provider apiKey (plain value; the engine treats it as-is). The file is
+// merged over the engine's embedded baseline, so only the provider options
+// are ours; everything else keeps coming from the baseline.
+func materializeEngineToken(state localState, token string) error {
+	var config map[string]any
+	if raw, err := readFileLimited(state.configPath, 16<<20); err == nil {
+		_ = json.Unmarshal(raw, &config)
+	}
+	if config == nil {
+		config = map[string]any{}
+	}
+	provider, _ := config["provider"].(map[string]any)
+	if provider == nil {
+		provider = map[string]any{}
+		config["provider"] = provider
+	}
+	for _, providerID := range []string{"ecloud-desktop", "ecloud"} {
+		entry, _ := provider[providerID].(map[string]any)
+		if entry == nil {
+			entry = map[string]any{}
+			provider[providerID] = entry
+		}
+		options, _ := entry["options"].(map[string]any)
+		if options == nil {
+			options = map[string]any{}
+			entry["options"] = options
+		}
+		options["apiKey"] = token
+	}
+	encoded, err := json.MarshalIndent(config, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileSync0600(state.configPath, encoded)
+}

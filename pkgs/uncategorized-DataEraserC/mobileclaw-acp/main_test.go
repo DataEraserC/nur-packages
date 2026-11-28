@@ -1,0 +1,942 @@
+package main
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// --- test harness -------------------------------------------------------------
+
+// fakeClient plays the ACP client: it feeds ndjson into the proxy and records
+// every frame the proxy writes back, so tests assert on the translated view.
+type fakeClient struct {
+	in    io.WriteCloser
+	mu    sync.Mutex
+	cond  *sync.Cond
+	lines []string
+}
+
+func newFakeClient() (*fakeClient, io.Reader) {
+	reader, writer := io.Pipe()
+	c := &fakeClient{in: writer}
+	c.cond = sync.NewCond(&c.mu)
+	// The reader side is handed to proxy.serve: sends block until the proxy
+	// consumes them, outbound frames are recorded via clientWriteSink.
+	return c, reader
+}
+
+func (c *fakeClient) send(msg map[string]any) {
+	encoded, err := json.Marshal(msg)
+	if err != nil {
+		panic(err)
+	}
+	_, _ = c.in.Write(append(encoded, '\n'))
+}
+
+// waitForFrom returns the first line matching pred at or after index start,
+// failing the test after the timeout. Callers must capture the start index
+// BEFORE triggering the exchange, or a fast response lands before the scan.
+func (c *fakeClient) waitForFrom(t *testing.T, start int, pred func(line string) bool, timeout time.Duration) string {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		c.mu.Lock()
+		for i := start; i < len(c.lines); i++ {
+			if pred(c.lines[i]) {
+				c.mu.Unlock()
+				return c.lines[i]
+			}
+		}
+		count := len(c.lines)
+		c.mu.Unlock()
+		if time.Now().After(deadline) {
+			buf := make([]byte, 1<<20)
+			n := runtime.Stack(buf, true)
+			t.Logf("GOROUTINES AT TIMEOUT:\n%s", buf[:n])
+			c.mu.Lock()
+			for i, l := range c.lines {
+				if i >= start-2 {
+					t.Logf("FRAME[%d]: %.200s", i, l)
+				}
+			}
+			c.mu.Unlock()
+			t.Fatalf("timed out waiting for frame; got %d frames since %d", count-start, start)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
+func (c *fakeClient) waitFor(t *testing.T, pred func(line string) bool, timeout time.Duration) string {
+	c.mu.Lock()
+	start := len(c.lines)
+	c.mu.Unlock()
+	return c.waitForFrom(t, start, pred, timeout)
+}
+
+func (c *fakeClient) linesSince(t *testing.T, from int) []string {
+	t.Helper()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]string, len(c.lines)-from)
+	copy(out, c.lines[from:])
+	return out
+}
+
+func (c *fakeClient) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.lines)
+}
+
+// capture records JSON bodies the fake engine receives.
+type capture struct {
+	mu     sync.Mutex
+	bodies []string
+}
+
+func (c *capture) add(body string) {
+	c.mu.Lock()
+	c.bodies = append(c.bodies, body)
+	c.mu.Unlock()
+}
+
+func (c *capture) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.bodies)
+}
+
+func (c *capture) last(t *testing.T) map[string]any {
+	t.Helper()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.bodies) == 0 {
+		t.Fatal("no captured bodies")
+	}
+	var parsed map[string]any
+	if json.Unmarshal([]byte(c.bodies[len(c.bodies)-1]), &parsed) != nil {
+		t.Fatalf("captured body is not JSON: %s", c.bodies[len(c.bodies)-1])
+	}
+	return parsed
+}
+
+type fakeEngine struct {
+	server      *httptest.Server
+	baseURL     string
+	lock        sync.Mutex
+	promptB     capture
+	abortB      capture
+	permReplies capture
+	sessions    map[string]SessionInfo
+	history     []map[string]any
+	providers   map[string]any
+	defaultMdl  string
+}
+
+func newFakeEngine(t *testing.T) *fakeEngine {
+	fe := &fakeEngine{
+		sessions:   map[string]SessionInfo{},
+		history:    []map[string]any{},
+		defaultMdl: "ecloud-desktop/agent-os",
+	}
+	fe.providers = map[string]any{
+		"providers": []map[string]any{
+			{
+				"id": "ecloud-desktop",
+				"models": map[string]any{
+					"agent-os": map[string]any{"id": "agent-os"},
+					"glm-4.6":  map[string]any{"id": "glm-4.6"},
+				},
+			},
+		},
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/config", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"model": fe.defaultMdl})
+	})
+	mux.HandleFunc("/config/providers", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, fe.providers)
+	})
+	mux.HandleFunc("/session", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			directory := r.URL.Query().Get("directory")
+			id := fmt.Sprintf("ses_%d", time.Now().UnixNano())
+			info := SessionInfo{ID: id, Title: "新会话", Directory: directory}
+			info.Time.Updated = time.Now().UnixMilli()
+			fe.addSession(info)
+			writeJSON(w, info)
+		case http.MethodGet:
+			directory := r.URL.Query().Get("directory")
+			out := []SessionInfo{}
+			for _, s := range fe.snapshotSessions() {
+				if directory != "" && s.Directory != directory {
+					continue
+				}
+				out = append(out, s)
+			}
+			writeJSON(w, out)
+		}
+	})
+	mux.HandleFunc("/session/", func(w http.ResponseWriter, r *http.Request) {
+		path := strings.TrimPrefix(r.URL.Path, "/session/")
+		switch {
+		case strings.HasSuffix(path, "/prompt_async") && r.Method == http.MethodPost:
+			body, _ := io.ReadAll(r.Body)
+			fe.promptB.add(string(body))
+			w.WriteHeader(http.StatusNoContent)
+		case strings.HasSuffix(path, "/abort") && r.Method == http.MethodPost:
+			body, _ := io.ReadAll(r.Body)
+			fe.abortB.add(string(body))
+			writeJSON(w, true)
+		case strings.HasSuffix(path, "/message") && r.Method == http.MethodGet:
+			writeJSON(w, fe.history)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	mux.HandleFunc("/permission/", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		fe.permReplies.add(string(body))
+		writeJSON(w, true)
+	})
+	mux.HandleFunc("/question/", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		fe.permReplies.add(string(body))
+		writeJSON(w, true)
+	})
+	fe.server = httptest.NewServer(mux)
+	fe.baseURL = fe.server.URL
+	t.Cleanup(fe.server.Close)
+	return fe
+}
+
+func (fe *fakeEngine) addSession(info SessionInfo) {
+	fe.lock.Lock()
+	defer fe.lock.Unlock()
+	fe.sessions[info.ID] = info
+}
+
+func (fe *fakeEngine) snapshotSessions() []SessionInfo {
+	fe.lock.Lock()
+	defer fe.lock.Unlock()
+	out := make([]SessionInfo, 0, len(fe.sessions))
+	for _, s := range fe.sessions {
+		out = append(out, s)
+	}
+	return out
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// testBed wires a proxy against a fake engine with an injectable event bus.
+type testBed struct {
+	t      *testing.T
+	fe     *fakeEngine
+	client *fakeClient
+	events chan Event
+	proxy  *acpProxy
+	from   int
+}
+
+func newTestBed(t *testing.T) *testBed {
+	fe := newFakeEngine(t)
+	engine := &Engine{
+		baseURL: fe.baseURL,
+		token:   "test-token",
+		client:  &http.Client{Timeout: 5 * time.Second},
+	}
+	state := localState{
+		home:       t.TempDir(),
+		engineRoot: filepath.Join(t.TempDir(), "engine"),
+		configPath: filepath.Join(t.TempDir(), "engine.json"),
+		tokenPath:  filepath.Join(t.TempDir(), "bridge", "token.json"),
+		logDir:     filepath.Join(t.TempDir(), "log"),
+	}
+	client, clientIn := newFakeClient()
+	proxy := newACPProxy(engine, state)
+	bed := &testBed{t: t, fe: fe, client: client, events: make(chan Event, 64), proxy: proxy, from: client.count()}
+	go proxy.serve(clientIn, clientWriteSink(client))
+	go proxy.pumpEvents(bed.events)
+	return bed
+}
+
+func (b *testBed) emit(ev Event) {
+	b.events <- ev
+}
+
+// request sends a client request and waits for its response.
+func (b *testBed) request(id string, method string, params any) map[string]any {
+	b.t.Helper()
+	b.from = b.client.count()
+	if debugServeFrames {
+		b.t.Logf("REQ %s from=%d", id, b.from)
+	}
+	b.client.send(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+	line := b.client.waitForFrom(b.t, b.from, func(line string) bool {
+		var msg map[string]any
+		if json.Unmarshal([]byte(line), &msg) != nil {
+			return false
+		}
+		respID, _ := msg["id"].(string)
+		return respID == id && (msg["result"] != nil || msg["error"] != nil)
+	}, 5*time.Second)
+	var msg map[string]any
+	if json.Unmarshal([]byte(line), &msg) != nil {
+		b.t.Fatalf("bad response frame: %s", line)
+	}
+	return msg
+}
+
+func (b *testBed) updatesSince(from int) []map[string]any {
+	b.t.Helper()
+	var out []map[string]any
+	for _, line := range b.client.linesSince(b.t, from) {
+		var msg map[string]any
+		if json.Unmarshal([]byte(line), &msg) != nil {
+			continue
+		}
+		if msg["method"] == "session/update" {
+			out = append(out, msg)
+		}
+	}
+	return out
+}
+
+func updateKinds(frames []map[string]any) []string {
+	kinds := []string{}
+	for _, frame := range frames {
+		params, _ := frame["params"].(map[string]any)
+		update, _ := params["update"].(map[string]any)
+		kind, _ := update["sessionUpdate"].(string)
+		kinds = append(kinds, kind)
+	}
+	return kinds
+}
+
+// clientWriteSink lets the proxy write into the fakeClient's recorder.
+func clientWriteSink(c *fakeClient) io.Writer {
+	return writerFunc(func(p []byte) (int, error) {
+		c.mu.Lock()
+		for _, line := range strings.Split(strings.TrimRight(string(p), "\n"), "\n") {
+			if line != "" {
+				c.lines = append(c.lines, line)
+			}
+		}
+		c.cond.Broadcast()
+		c.mu.Unlock()
+		return len(p), nil
+	})
+}
+
+type writerFunc func(p []byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// --- engine data helpers -------------------------------------------------------
+
+func messageUpdated(sessionID, messageID, role string) Event {
+	info := map[string]any{"id": messageID, "role": role, "sessionID": sessionID}
+	if role == "assistant" {
+		info["modelID"] = "agent-os"
+		info["providerID"] = "ecloud-desktop"
+	}
+	return eventJSON("message.updated", map[string]any{"info": info})
+}
+
+func textPartEvent(sessionID, messageID, partID, text string) Event {
+	return eventJSON("message.part.updated", map[string]any{
+		"part": map[string]any{"id": partID, "type": "text", "text": text, "sessionID": sessionID, "messageID": messageID},
+	})
+}
+
+func reasoningPartEvent(sessionID, messageID, partID, text string) Event {
+	return eventJSON("message.part.updated", map[string]any{
+		"part": map[string]any{"id": partID, "type": "reasoning", "text": text, "sessionID": sessionID, "messageID": messageID},
+	})
+}
+
+func toolPartEvent(sessionID, messageID, callID, tool, status string, extra map[string]any) Event {
+	state := map[string]any{"status": status, "input": map[string]any{"command": "ls -la"}}
+	for k, v := range extra {
+		state[k] = v
+	}
+	return eventJSON("message.part.updated", map[string]any{
+		"part": map[string]any{
+			"id": "part_" + callID, "type": "tool", "callID": callID, "tool": tool,
+			"sessionID": sessionID, "messageID": messageID, "state": state,
+		},
+	})
+}
+
+func userTextPartEvent(sessionID, messageID, partID, text string) Event {
+	return eventJSON("message.part.updated", map[string]any{
+		"part": map[string]any{"id": partID, "type": "text", "text": text, "sessionID": sessionID, "messageID": messageID},
+	})
+}
+
+func eventJSON(eventType string, properties map[string]any) Event {
+	encoded, err := json.Marshal(properties)
+	if err != nil {
+		panic(err)
+	}
+	return Event{Type: eventType, Properties: encoded}
+}
+
+func idleEvent(sessionID string) Event {
+	return eventJSON("session.idle", map[string]any{"sessionID": sessionID})
+}
+
+// --- tests ----------------------------------------------------------------------
+
+func TestInitializeDeclaresSessionListCapability(t *testing.T) {
+	bed := newTestBed(t)
+	result := bed.request("init-1", "initialize", map[string]any{
+		"protocolVersion":    1,
+		"clientCapabilities": map[string]any{},
+	})
+	res, _ := result["result"].(map[string]any)
+	if res == nil {
+		t.Fatalf("initialize failed: %v", result)
+	}
+	if got := res["protocolVersion"]; got != float64(1) {
+		t.Fatalf("protocolVersion = %v, want 1", got)
+	}
+	caps, _ := res["agentCapabilities"].(map[string]any)
+	sessions, _ := caps["sessionCapabilities"].(map[string]any)
+	if sessions == nil {
+		t.Fatalf("agentCapabilities missing sessionCapabilities: %v", caps)
+	}
+	if _, ok := sessions["list"]; !ok {
+		t.Fatalf("sessionCapabilities missing list: %v", sessions)
+	}
+	promptCaps, _ := caps["promptCapabilities"].(map[string]any)
+	if promptCaps["image"] != true {
+		t.Fatalf("promptCapabilities.image = %v, want true", promptCaps["image"])
+	}
+}
+
+func TestSessionNewCreatesEngineSessionAndOffersModels(t *testing.T) {
+	bed := newTestBed(t)
+	result := bed.request("sn-1", "session/new", map[string]any{"cwd": "/work", "mcpServers": []any{}})
+	res, _ := result["result"].(map[string]any)
+	if res == nil {
+		t.Fatalf("session/new failed: %v", result)
+	}
+	sessionID, _ := res["sessionId"].(string)
+	if sessionID == "" {
+		t.Fatal("session/new returned no sessionId")
+	}
+	options, _ := res["configOptions"].([]any)
+	if len(options) != 1 {
+		t.Fatalf("expected one configOption, got %v", res["configOptions"])
+	}
+	opt, _ := options[0].(map[string]any)
+	if opt["id"] != modelOptionID || opt["type"] != "select" {
+		t.Fatalf("model option shape wrong: %v", opt)
+	}
+	items, _ := opt["items"].([]any)
+	if len(items) != 2 { // agent-os + glm-4.6
+		t.Fatalf("catalog items = %v, want 2", items)
+	}
+	if opt["currentValue"] != bed.fe.defaultMdl {
+		t.Fatalf("currentValue = %v, want %s", opt["currentValue"], bed.fe.defaultMdl)
+	}
+}
+
+func TestPromptStreamsDeltasToolsAndStopsOnIdle(t *testing.T) {
+	bed := newTestBed(t)
+	ses := bed.request("sn-1", "session/new", map[string]any{"cwd": "/work"})
+	sesID, _ := ses["result"].(map[string]any)["sessionId"].(string)
+
+	bed.from = bed.client.count()
+	bed.client.send(map[string]any{
+		"jsonrpc": "2.0", "id": "p-1", "method": "session/prompt",
+		"params": map[string]any{
+			"sessionId": sesID,
+			"prompt":    []map[string]any{{"type": "text", "text": "list files"}},
+		},
+	})
+
+	// Wait for the prompt to reach the engine, then stream a turn.
+	deadline := time.Now().Add(5 * time.Second)
+	for bed.fe.promptB.count() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if bed.fe.promptB.count() == 0 {
+		t.Fatal("prompt_async never reached the fake engine")
+	}
+
+	bed.emit(messageUpdated(sesID, "msg_u1", "user"))
+	bed.emit(messageUpdated(sesID, "msg_a1", "assistant"))
+	bed.emit(textPartEvent(sesID, "msg_a1", "pt1", "Hello"))
+	bed.emit(textPartEvent(sesID, "msg_a1", "pt1", "Hello world"))
+	bed.emit(reasoningPartEvent(sesID, "msg_a1", "pr1", "thinking"))
+	bed.emit(toolPartEvent(sesID, "msg_a1", "call1", "bash", "running", nil))
+	bed.emit(toolPartEvent(sesID, "msg_a1", "call1", "bash", "completed", map[string]any{
+		"output": "total 0", "title": "bash: ls -la",
+	}))
+	bed.emit(idleEvent(sesID))
+
+	line := bed.client.waitForFrom(bed.t, bed.from, func(line string) bool {
+		return strings.Contains(line, `"id":"p-1"`) && strings.Contains(line, "stopReason")
+	}, 5*time.Second)
+	if !strings.Contains(line, `"stopReason":"end_turn"`) {
+		t.Fatalf("prompt response missing end_turn: %s", line)
+	}
+
+	updates := bed.updatesSince(bed.from)
+	kinds := updateKinds(updates)
+	want := []string{
+		"agent_message_chunk", // Hello
+		"agent_message_chunk", // " world"
+		"agent_thought_chunk", // thinking
+		"tool_call",           // bash running
+		"tool_call_update",    // bash completed
+	}
+	if strings.Join(kinds, ",") != strings.Join(want, ",") {
+		t.Fatalf("update kinds = %v, want %v", kinds, want)
+	}
+
+	var completed map[string]any
+	for _, frame := range updates {
+		params := frame["params"].(map[string]any)
+		update := params["update"].(map[string]any)
+		if update["sessionUpdate"] == "tool_call_update" {
+			completed = update
+		}
+	}
+	if completed["status"] != "completed" || completed["title"] != "bash: ls -la" {
+		t.Fatalf("completed tool update wrong: %v", completed)
+	}
+}
+
+func TestPromptTextIsNotResentOnEveryPartUpdate(t *testing.T) {
+	bed := newTestBed(t)
+	ses := bed.request("sn-1", "session/new", map[string]any{"cwd": "/work"})
+	sesID, _ := ses["result"].(map[string]any)["sessionId"].(string)
+
+	bed.from = bed.client.count()
+	bed.client.send(map[string]any{
+		"jsonrpc": "2.0", "id": "p-2", "method": "session/prompt",
+		"params": map[string]any{"sessionId": sesID, "prompt": []map[string]any{{"type": "text", "text": "hi"}}},
+	})
+	deadline := time.Now().Add(5 * time.Second)
+	for bed.fe.promptB.count() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	bed.emit(messageUpdated(sesID, "msg_a2", "assistant"))
+	for i := 0; i < 5; i++ {
+		bed.emit(textPartEvent(sesID, "msg_a2", "pt2", strings.Repeat("x", 10)))
+	}
+	bed.emit(idleEvent(sesID))
+	bed.client.waitForFrom(bed.t, bed.from, func(line string) bool {
+		return strings.Contains(line, `"id":"p-2"`) && strings.Contains(line, "stopReason")
+	}, 5*time.Second)
+	updates := bed.updatesSince(bed.from)
+	if len(updates) != 1 {
+		t.Fatalf("identical cumulative text produced %d chunks, want 1", len(updates))
+	}
+}
+
+func TestSessionLoadReplaysHistory(t *testing.T) {
+	bed := newTestBed(t)
+	sesID := "ses_history"
+	bed.fe.history = []map[string]any{
+		{"info": map[string]any{"id": "msg_u", "role": "user", "sessionID": sesID},
+			"parts": []map[string]any{{"id": "p1", "type": "text", "text": "旧问题", "sessionID": sesID, "messageID": "msg_u"}}},
+		{"info": map[string]any{"id": "msg_a", "role": "assistant", "sessionID": sesID},
+			"parts": []map[string]any{
+				{"id": "p2", "type": "text", "text": "旧回答", "sessionID": sesID, "messageID": "msg_a"},
+				{"id": "p3", "type": "tool", "callID": "c9", "tool": "read", "sessionID": sesID, "messageID": "msg_a",
+					"state": map[string]any{"status": "completed", "input": map[string]any{"filePath": "/a"}, "output": "content", "title": "read: /a"}},
+			}},
+	}
+
+	bed.from = bed.client.count()
+	bed.client.send(map[string]any{
+		"jsonrpc": "2.0", "id": "load-1", "method": "session/load",
+		"params": map[string]any{"sessionId": sesID, "cwd": "/work", "mcpServers": []any{}},
+	})
+	bed.client.waitForFrom(bed.t, bed.from, func(line string) bool {
+		return strings.Contains(line, `"id":"load-1"`)
+	}, 5*time.Second)
+
+	kinds := updateKinds(bed.updatesSince(bed.from))
+	want := []string{"user_message_chunk", "agent_message_chunk", "tool_call"}
+	if strings.Join(kinds, ",") != strings.Join(want, ",") {
+		t.Fatalf("replay kinds = %v, want %v", kinds, want)
+	}
+}
+
+func TestSessionListFiltersCwdAndChildren(t *testing.T) {
+	bed := newTestBed(t)
+	parent := SessionInfo{ID: "ses_root", Title: "root", Directory: "/work"}
+	var childID = "ses_child"
+	parentCopy := parent
+	parentCopy.ID = "ses_root"
+	bed.fe.addSession(parentCopy)
+	bed.fe.addSession(SessionInfo{ID: childID, Directory: "/work", ParentID: &[]string{"ses_root"}[0]})
+	bed.fe.addSession(SessionInfo{ID: "ses_elsewhere", Directory: "/other"})
+
+	bed.from = bed.client.count()
+	bed.client.send(map[string]any{"jsonrpc": "2.0", "id": "list-1", "method": "session/list", "params": map[string]any{"cwd": "/work"}})
+	line := bed.client.waitForFrom(bed.t, bed.from, func(line string) bool {
+		return strings.Contains(line, `"id":"list-1"`)
+	}, 5*time.Second)
+	var msg struct {
+		Result struct {
+			Sessions []sessionInfo `json:"sessions"`
+		} `json:"result"`
+	}
+	if json.Unmarshal([]byte(line), &msg) != nil {
+		t.Fatalf("bad list response: %s", line)
+	}
+	if len(msg.Result.Sessions) != 1 || msg.Result.Sessions[0].SessionID != "ses_root" {
+		t.Fatalf("session/list returned %+v, want only ses_root", msg.Result.Sessions)
+	}
+}
+
+func TestSetConfigOptionValidatesAndInjectsModel(t *testing.T) {
+	bed := newTestBed(t)
+	ses := bed.request("sn-1", "session/new", map[string]any{"cwd": "/work"})
+	sesID, _ := ses["result"].(map[string]any)["sessionId"].(string)
+
+	result := bed.request("set-1", "session/set_config_option", map[string]any{
+		"sessionId": sesID, "configId": modelOptionID, "value": "ecloud-desktop/glm-4.6",
+	})
+	res, _ := result["result"].(map[string]any)
+	if res == nil {
+		t.Fatalf("set_config_option failed: %v", result)
+	}
+	options, _ := res["configOptions"].([]any)
+	if len(options) != 1 {
+		t.Fatalf("expected updated configOptions: %v", res)
+	}
+	opt := options[0].(map[string]any)
+	if opt["currentValue"] != "ecloud-desktop/glm-4.6" {
+		t.Fatalf("currentValue = %v, want ecloud-desktop/glm-4.6", opt["currentValue"])
+	}
+
+	bed.client.send(map[string]any{
+		"jsonrpc": "2.0", "id": "p-3", "method": "session/prompt",
+		"params": map[string]any{"sessionId": sesID, "prompt": []map[string]any{{"type": "text", "text": "go"}}},
+	})
+	deadline := time.Now().Add(5 * time.Second)
+	for bed.fe.promptB.count() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	body := bed.fe.promptB.last(t)
+	model, _ := body["model"].(map[string]any)
+	if model == nil || model["providerID"] != "ecloud-desktop" || model["modelID"] != "glm-4.6" {
+		t.Fatalf("prompt body missing selected model: %v", body)
+	}
+	bed.emit(idleEvent(sesID))
+
+	errResult := bed.request("set-2", "session/set_config_option", map[string]any{
+		"sessionId": sesID, "configId": modelOptionID, "value": "nope/nope",
+	})
+	if errResult["error"] == nil {
+		t.Fatalf("unknown model accepted: %v", errResult)
+	}
+}
+
+func TestCancelAbortsAndStopsTurn(t *testing.T) {
+	bed := newTestBed(t)
+	ses := bed.request("sn-1", "session/new", map[string]any{"cwd": "/work"})
+	sesID, _ := ses["result"].(map[string]any)["sessionId"].(string)
+
+	bed.client.send(map[string]any{
+		"jsonrpc": "2.0", "id": "p-4", "method": "session/prompt",
+		"params": map[string]any{"sessionId": sesID, "prompt": []map[string]any{{"type": "text", "text": "long"}}},
+	})
+	deadline := time.Now().Add(5 * time.Second)
+	for bed.fe.promptB.count() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	bed.from = bed.client.count()
+	bed.client.send(map[string]any{"jsonrpc": "2.0", "method": "session/cancel", "params": map[string]any{"sessionId": sesID}})
+	deadline = time.Now().Add(5 * time.Second)
+	for bed.fe.abortB.count() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if bed.fe.abortB.count() == 0 {
+		t.Fatal("cancel did not reach the engine abort endpoint")
+	}
+	bed.emit(idleEvent(sesID))
+	line := bed.client.waitForFrom(bed.t, bed.from, func(line string) bool {
+		return strings.Contains(line, `"id":"p-4"`) && strings.Contains(line, "stopReason")
+	}, 5*time.Second)
+	if !strings.Contains(line, `"stopReason":"cancelled"`) {
+		t.Fatalf("cancel did not map to cancelled: %s", line)
+	}
+}
+
+func TestPermissionAskMapsToRequestPermissionAndReply(t *testing.T) {
+	bed := newTestBed(t)
+	ses := bed.request("sn-1", "session/new", map[string]any{"cwd": "/work"})
+	sesID, _ := ses["result"].(map[string]any)["sessionId"].(string)
+
+	bed.from = bed.client.count()
+	ask := eventJSON("permission.asked", map[string]any{
+		"id": "perm-1", "sessionID": sesID, "permission": "bash",
+		"patterns": []string{"*"}, "metadata": map[string]any{"command": "rm -rf /"},
+		"always": []string{"*"},
+		"tool":   map[string]any{"messageID": "m", "callID": "call-9"},
+	})
+
+	// Answer the request_permission the moment it shows up.
+	go func() {
+		line := bed.client.waitForFrom(bed.t, 0, func(line string) bool {
+			return strings.Contains(line, "session/request_permission")
+		}, 10*time.Second)
+		var msg map[string]any
+		if json.Unmarshal([]byte(line), &msg) != nil {
+			return
+		}
+		id, _ := msg["id"].(string)
+		bed.client.send(map[string]any{
+			"jsonrpc": "2.0", "id": id,
+			"result": map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": "always"}},
+		})
+	}()
+
+	bed.emit(ask)
+	deadline := time.Now().Add(5 * time.Second)
+	for bed.fe.permReplies.count() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	reply := bed.fe.permReplies.last(t)
+	if reply["reply"] != "always" {
+		t.Fatalf("permission reply = %v, want always", reply)
+	}
+	_ = bed.from
+}
+
+func TestQuestionAskSingleQuestionRepliesWithLabel(t *testing.T) {
+	bed := newTestBed(t)
+	ses := bed.request("sn-1", "session/new", map[string]any{"cwd": "/work"})
+	sesID, _ := ses["result"].(map[string]any)["sessionId"].(string)
+
+	bed.fe.permReplies.mu.Lock()
+	bed.fe.permReplies.bodies = nil
+	bed.fe.permReplies.mu.Unlock()
+
+	go func() {
+		line := bed.client.waitForFrom(bed.t, 0, func(line string) bool {
+			return strings.Contains(line, "session/request_permission")
+		}, 10*time.Second)
+		var msg map[string]any
+		if json.Unmarshal([]byte(line), &msg) != nil {
+			return
+		}
+		id, _ := msg["id"].(string)
+		bed.client.send(map[string]any{
+			"jsonrpc": "2.0", "id": id,
+			"result": map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": "方案 A"}},
+		})
+	}()
+
+	bed.emit(eventJSON("question.asked", map[string]any{
+		"id": "q-1", "sessionID": sesID,
+		"questions": []map[string]any{{
+			"question": "选哪个方案?",
+			"header":   "方案",
+			"options": []map[string]any{
+				{"label": "方案 A", "description": "快"},
+				{"label": "方案 B", "description": "稳"},
+			},
+		}},
+	}))
+
+	deadline := time.Now().Add(5 * time.Second)
+	for bed.fe.permReplies.count() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	reply := bed.fe.permReplies.last(t)
+	answers, _ := reply["answers"].([]any)
+	if len(answers) != 1 || answers[0].([]any)[0] != "方案 A" {
+		t.Fatalf("question reply = %v, want [[方案 A]]", reply)
+	}
+}
+
+func TestEngineDeathEndsActiveTurn(t *testing.T) {
+	bed := newTestBed(t)
+	ses := bed.request("sn-1", "session/new", map[string]any{"cwd": "/work"})
+	sesID, _ := ses["result"].(map[string]any)["sessionId"].(string)
+
+	bed.client.send(map[string]any{
+		"jsonrpc": "2.0", "id": "p-5", "method": "session/prompt",
+		"params": map[string]any{"sessionId": sesID, "prompt": []map[string]any{{"type": "text", "text": "x"}}},
+	})
+	deadline := time.Now().Add(5 * time.Second)
+	for bed.fe.promptB.count() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	close(bed.events)
+	line := bed.client.waitForFrom(bed.t, 0, func(line string) bool {
+		return strings.Contains(line, `"id":"p-5"`) && strings.Contains(line, "stopReason")
+	}, 5*time.Second)
+	if !strings.Contains(line, `"stopReason"`) {
+		t.Fatalf("no prompt response after engine death: %s", line)
+	}
+}
+
+func TestDesktopConfigTokenDecryptRoundtrip(t *testing.T) {
+	fingerprint := strings.Repeat("ab", 32)
+	token := "eyJhbGciOiJub25lIn0.payload"
+	encrypted, err := encryptForTest(token, fingerprint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := decryptDesktopToken(encrypted, fingerprint)
+	if err != nil {
+		t.Fatalf("decrypt failed: %v", err)
+	}
+	if got != token {
+		t.Fatalf("roundtrip mismatch: %q vs %q", got, token)
+	}
+	if _, err := decryptDesktopToken(encrypted, strings.Repeat("cd", 32)); err == nil {
+		t.Fatal("wrong fingerprint must fail to decrypt")
+	}
+}
+
+// encryptForTest mirrors the desktop's encryptToken (base64(iv||ct||tag)).
+func encryptForTest(token, fingerprint string) (string, error) {
+	key := sha256Sum(append([]byte(fingerprint), desktopTokenSalt...))
+	block, err := aesNewCipher(key)
+	if err != nil {
+		return "", err
+	}
+	gcm, err := cipherNewGCM(block)
+	if err != nil {
+		return "", err
+	}
+	iv := make([]byte, 12)
+	if _, err := randRead(iv); err != nil {
+		return "", err
+	}
+	sealed := gcm.Seal(nil, iv, []byte(token), nil)
+	body := sealed[:len(sealed)-16]
+	tag := sealed[len(sealed)-16:]
+	return base64.StdEncoding.EncodeToString(append(append(iv, body...), tag...)), nil
+}
+
+func TestMaterializeEngineTokenWritesProviderKeys(t *testing.T) {
+	dir := t.TempDir()
+	state := localState{configPath: filepath.Join(dir, "engine.json")}
+	if err := materializeEngineToken(state, "tok-123"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(state.configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Provider map[string]struct {
+			Options struct {
+				APIKey string `json:"apiKey"`
+			} `json:"options"`
+		} `json:"provider"`
+	}
+	if json.Unmarshal(raw, &cfg) != nil {
+		t.Fatalf("bad engine.json: %s", raw)
+	}
+	for _, id := range []string{"ecloud-desktop", "ecloud"} {
+		provider, ok := cfg.Provider[id]
+		if !ok || provider.Options.APIKey != "tok-123" {
+			t.Fatalf("provider %s missing apiKey: %+v", id, cfg.Provider)
+		}
+	}
+	info, err := os.Stat(state.configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("engine.json mode = %v, want 0600", info.Mode().Perm())
+	}
+
+	// A second stamp over an existing file must keep its other keys.
+	if err := os.WriteFile(state.configPath, []byte(`{"model":"ecloud-desktop/agent-os"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := materializeEngineToken(state, "tok-456"); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = os.ReadFile(state.configPath)
+	if !strings.Contains(string(raw), `"model":"ecloud-desktop/agent-os"`) &&
+		!strings.Contains(string(raw), `"model": "ecloud-desktop/agent-os"`) {
+		t.Fatalf("existing config key lost: %s", raw)
+	}
+}
+
+func TestSplitModelID(t *testing.T) {
+	cases := []struct {
+		in       string
+		provider string
+		model    string
+		ok       bool
+	}{
+		{"ecloud-desktop/agent-os", "ecloud-desktop", "agent-os", true},
+		{"prov/a/b", "prov", "a/b", true},
+		{"noperiod", "", "", false},
+		{"prov/", "", "", false},
+	}
+	for _, c := range cases {
+		provider, model, ok := splitModelID(c.in)
+		if provider != c.provider || model != c.model || ok != c.ok {
+			t.Fatalf("splitModelID(%q) = %q, %q, %v; want %q, %q, %v", c.in, provider, model, ok, c.provider, c.model, c.ok)
+		}
+	}
+}
+
+func TestPaginateSessionsCursor(t *testing.T) {
+	sessions := make([]sessionInfo, 0, listLimit+5)
+	for i := 0; i < listLimit+5; i++ {
+		sessions = append(sessions, sessionInfo{SessionID: fmt.Sprintf("ses_%03d", i), UpdatedAt: fmt.Sprintf("t%d", i)})
+	}
+	page, cursor, err := paginateSessions(sessions, "")
+	if err != nil || len(page) != listLimit || cursor == "" {
+		t.Fatalf("first page wrong: %d, %q, %v", len(page), cursor, err)
+	}
+	page2, cursor2, err := paginateSessions(sessions, cursor)
+	if err != nil || len(page2) != 5 || cursor2 != "" {
+		t.Fatalf("second page wrong: %d, %q, %v", len(page2), cursor2, err)
+	}
+	if page2[0].SessionID != fmt.Sprintf("ses_%03d", listLimit) {
+		t.Fatalf("second page starts at %s", page2[0].SessionID)
+	}
+	if _, _, err := paginateSessions(sessions, "garbage!"); err == nil {
+		t.Fatal("garbage cursor must fail")
+	}
+}
+
+// test crypto shims keep the imports honest in this file.
+func sha256Sum(data []byte) []byte {
+	sum := sha256.Sum256(data)
+	return sum[:]
+}
+
+func aesNewCipher(key []byte) (cipher.Block, error) { return aes.NewCipher(key) }
+
+func cipherNewGCM(block cipher.Block) (cipher.AEAD, error) { return cipher.NewGCM(block) }
+
+func randRead(b []byte) (int, error) { return rand.Read(b) }
