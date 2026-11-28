@@ -12,8 +12,8 @@ let
   src = fetchFromGitHub {
     owner = "desktop-tools-which-may-be-useful";
     repo = "zcode-acp-native";
-    rev = "2d27955137a60ff266e5889c01e180f5fee4c6bb";
-    sha256 = "01j5j9bg68dlyv9xsvry9haqbl96hrxk51045sl1dc241g4l3sa0";
+    rev = "1803ee9933676663fc479eaf4faf73bc783cb520";
+    sha256 = "1rppgkc69dhx1pn2q1641j93ds48pbhfsnh96cwscasfrl9ck93d";
   };
 in
 rustPlatform.buildRustPackage {

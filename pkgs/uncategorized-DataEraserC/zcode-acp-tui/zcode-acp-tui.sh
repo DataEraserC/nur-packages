@@ -38,6 +38,10 @@ run_native() {
 }
 
 case "${1:-}" in
+login)
+	shift
+	exec "$ZCODE_ACP_NATIVE" login "$@"
+	;;
 --acp)
 	shift
 	run_native "$@"
