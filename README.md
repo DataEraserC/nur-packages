@@ -62,7 +62,7 @@ Or, use variables from this repository in case I change them:
 ## Packages
 
 <details>
-<summary>Package set: (Uncategorized) (384 packages)</summary>
+<summary>Package set: (Uncategorized) (387 packages)</summary>
 
 | State | Path | Name | Version | Description |
 | ----- | ---- | ---- | ------- | ----------- |
@@ -119,6 +119,7 @@ Or, use variables from this repository in case I change them:
 |  | `cliproxyapi-management-center-bin` | [cliproxyapi-management-center-bin](https://github.com/router-for-me/Cli-Proxy-API-Management-Center) | 1.29.2 | Prebuilt web management interface for CLIProxyAPI |
 |  | `cockpy` | [cockpy](https://github.com/Hiro420/CockPY) | 0-unstable-2024-09-07 | Public and open source version of the cbt2 ps I'm working on |
 |  | `codearts` | [codearts](https://support.huaweicloud.com/codeartsagent/index.html) | 26.11.21 | Terminal coding agent CLI from Huawei Cloud CodeArts |
+|  | `codearts-agent` | [codearts-agent](https://codearts.huaweicloud.com/) | 26.11.200 | AI coding IDE from Huawei Cloud CodeArts |
 |  | `codearts-intl` | [codearts-intl](https://support.huaweicloud.com/intl/en-us/codeartsagent/index.html) | 26.11.22 | Terminal coding agent CLI from Huawei Cloud CodeArts (international edition) |
 |  | `codebuddy` | [codebuddy](https://cnb.cool/codebuddy/codebuddy-code) | 2.187.0 | Terminal AI coding assistant from Tencent CodeBuddy |
 |  | `codebuddy-acp` | [codebuddy-acp](https://github.com/DataEraserC/nur-packages) | 1.0.0 | ACP proxy for CodeBuddy that adds the missing session/list capability |
@@ -427,8 +428,10 @@ Or, use variables from this repository in case I change them:
 |  | `zcode` | [zcode](https://zcode.z.ai/) | 4.0.0 | AI coding workspace by Z.ai with multi-agent development |
 |  | `zcode-acp` | [zcode-acp](https://github.com/william0wang/zcode-acp) | 0.96.3 | Agent Client Protocol bridge for the headless ZCode coding agent |
 |  | `zcode-acp-native` | [zcode-acp-native](https://github.com/desktop-tools-which-may-be-useful/zcode-acp-native) | 0.1.0 | Native ACP stdio bridge for a running zcode-server |
+|  | `zcode-acp-tui` | zcode-acp-tui | 0.1.0 | Martty terminal front end for the native ZCode ACP bridge |
 |  | `zcode-cli` | [zcode-cli](https://zcode.z.ai/) | 4.0.0 | ZCode coding agent CLI bundled in the Z.ai desktop app |
 |  | `zcode-server` | [zcode-server](https://zcode.z.ai/) | 4.0.0 | Headless ZCode Source Server (the runtime the desktop installs over SSH) |
+|  | `zcode-tui` | [zcode-tui](https://zcode.z.ai/) | 4.0.0 | TUI workspace bundle used by the ZCode CLI |
 |  | `zstd-nginx-module` | [zstd-nginx-module](https://github.com/HanadaLee/ngx_http_zstd_module) | 0-unstable-2026-11-17 | HTTP zstd compression module for nginx |
 | `Broken` `x86_64-linux` | `Adobe_Illustrator_CS6_appimage` | [Adobe_Illustrator_CS6](https://t.me/Linux_Appimages/1052) | CS6 | Adobe_Illustrator_CS6 |
 | `Broken` `x86_64-linux` | `Adobe_Photoshop_CS6_appimage` | [Adobe_Photoshop_CS6](https://t.me/Linux_Appimages/1042) | CS6 | Adobe_Photoshop_CS6 |
@@ -1739,7 +1742,7 @@ Or, use variables from this repository in case I change them:
 </details>
 
 <details>
-<summary>Package set: uncategorized-DataEraserC (136 packages)</summary>
+<summary>Package set: uncategorized-DataEraserC (139 packages)</summary>
 
 | State | Path | Name | Version | Description |
 | ----- | ---- | ---- | ------- | ----------- |
@@ -1769,6 +1772,7 @@ Or, use variables from this repository in case I change them:
 |  | `uncategorized-DataEraserC.cliproxyapi-management-center` | [cliproxyapi-management-center](https://github.com/router-for-me/Cli-Proxy-API-Management-Center) | 1.29.2 | Web management interface for CLIProxyAPI |
 |  | `uncategorized-DataEraserC.cliproxyapi-management-center-bin` | [cliproxyapi-management-center-bin](https://github.com/router-for-me/Cli-Proxy-API-Management-Center) | 1.29.2 | Prebuilt web management interface for CLIProxyAPI |
 |  | `uncategorized-DataEraserC.codearts` | [codearts](https://support.huaweicloud.com/codeartsagent/index.html) | 26.11.21 | Terminal coding agent CLI from Huawei Cloud CodeArts |
+|  | `uncategorized-DataEraserC.codearts-agent` | [codearts-agent](https://codearts.huaweicloud.com/) | 26.11.200 | AI coding IDE from Huawei Cloud CodeArts |
 |  | `uncategorized-DataEraserC.codearts-intl` | [codearts-intl](https://support.huaweicloud.com/intl/en-us/codeartsagent/index.html) | 26.11.22 | Terminal coding agent CLI from Huawei Cloud CodeArts (international edition) |
 |  | `uncategorized-DataEraserC.codebuddy` | [codebuddy](https://cnb.cool/codebuddy/codebuddy-code) | 2.187.0 | Terminal AI coding assistant from Tencent CodeBuddy |
 |  | `uncategorized-DataEraserC.codebuddy-acp` | [codebuddy-acp](https://github.com/DataEraserC/nur-packages) | 1.0.0 | ACP proxy for CodeBuddy that adds the missing session/list capability |
@@ -1863,8 +1867,10 @@ Or, use variables from this repository in case I change them:
 |  | `uncategorized-DataEraserC.zcode` | [zcode](https://zcode.z.ai/) | 4.0.0 | AI coding workspace by Z.ai with multi-agent development |
 |  | `uncategorized-DataEraserC.zcode-acp` | [zcode-acp](https://github.com/william0wang/zcode-acp) | 0.96.3 | Agent Client Protocol bridge for the headless ZCode coding agent |
 |  | `uncategorized-DataEraserC.zcode-acp-native` | [zcode-acp-native](https://github.com/desktop-tools-which-may-be-useful/zcode-acp-native) | 0.1.0 | Native ACP stdio bridge for a running zcode-server |
+|  | `uncategorized-DataEraserC.zcode-acp-tui` | zcode-acp-tui | 0.1.0 | Martty terminal front end for the native ZCode ACP bridge |
 |  | `uncategorized-DataEraserC.zcode-cli` | [zcode-cli](https://zcode.z.ai/) | 4.0.0 | ZCode coding agent CLI bundled in the Z.ai desktop app |
 |  | `uncategorized-DataEraserC.zcode-server` | [zcode-server](https://zcode.z.ai/) | 4.0.0 | Headless ZCode Source Server (the runtime the desktop installs over SSH) |
+|  | `uncategorized-DataEraserC.zcode-tui` | [zcode-tui](https://zcode.z.ai/) | 4.0.0 | TUI workspace bundle used by the ZCode CLI |
 | `Broken` `x86_64-linux` | `uncategorized-DataEraserC.Adobe_Illustrator_CS6_appimage` | [Adobe_Illustrator_CS6](https://t.me/Linux_Appimages/1052) | CS6 | Adobe_Illustrator_CS6 |
 | `Broken` `x86_64-linux` | `uncategorized-DataEraserC.Adobe_Photoshop_CS6_appimage` | [Adobe_Photoshop_CS6](https://t.me/Linux_Appimages/1042) | CS6 | Adobe_Photoshop_CS6 |
 | `Broken` | `uncategorized-DataEraserC.alipan` | [alipan](https://www.alipan.com/) | 6.9.3 | Aliyun aDrive |

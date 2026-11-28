@@ -1,0 +1,95 @@
+{
+  lib,
+  stdenv,
+  buildVscode,
+  fetchurl,
+  bash,
+  writableTmpDirAsHomeHook,
+  versionCheckHook,
+}:
+let
+  version = "26.11.200";
+  commit = "a26dc34";
+  baseUrl = "https://codearts-agent-obs-cdn.huaweicloud.com/codearts/ai/latest";
+  src =
+    if stdenv.hostPlatform.isAarch64 then
+      fetchurl {
+        url = "${baseUrl}/codearts-agent-linux-arm64-${version}-${commit}.deb";
+        hash = "sha256-PA+Acl8pzEqm+eQ67dVSd1jjft+D+ZIuinlzGaYxMWk=";
+      }
+    else
+      fetchurl {
+        url = "${baseUrl}/codearts-agent-linux-x64-${version}-${commit}.deb";
+        hash = "sha256-PRQlaT6KBFefN50veaN0iaSgv+LKd85KexJrDkQpKEs=";
+      };
+in
+(buildVscode {
+  pname = "codearts-agent";
+  inherit version src;
+
+  executableName = "codearts-agent";
+  longName = "CodeArts Agent";
+  shortName = "codearts-agent";
+  iconName = "codearts-agent";
+  libraryName = "codearts-agent";
+  vscodeVersion = "1.109.5";
+
+  commandLineArgs = "";
+  sourceRoot = ".";
+
+  updateScript = ./update.sh;
+
+  tests = { };
+
+  meta = {
+    description = "AI coding IDE from Huawei Cloud CodeArts";
+    homepage = "https://codearts.huaweicloud.com/";
+    license = lib.licenses.unfree;
+    sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
+    maintainers = import ../maintainers.nix;
+    mainProgram = "codearts-agent";
+    platforms = [
+      "x86_64-linux"
+      "aarch64-linux"
+    ];
+  };
+}).overrideAttrs
+  (old: {
+    unpackPhase = ''
+      runHook preUnpack
+
+      ar x $src
+      mkdir unpacked-root
+      tar xf data.tar.xz -C unpacked-root
+      mv unpacked-root/usr/share/codearts-agent unpacked-root/app
+      rm -rf unpacked-root/usr
+      cd unpacked-root/app
+
+      runHook postUnpack
+    '';
+
+    dontStrip = true;
+
+    buildInputs = (old.buildInputs or [ ]) ++ [ bash ];
+
+    nativeInstallCheckInputs = [
+      writableTmpDirAsHomeHook
+      versionCheckHook
+    ];
+    doInstallCheck = true;
+    versionCheckKeepEnvironment = "HOME PATH";
+
+    autoPatchelfIgnoreMissingDeps = (old.autoPatchelfIgnoreMissingDeps or [ ]) ++ [
+      "libc.musl-*.so.*"
+    ];
+
+    passthru = (old.passthru or { }) // {
+      aiProvenance = [
+        {
+          agent = "zcode";
+          model = "glm-5.3-flash";
+          involvement = "authored";
+        }
+      ];
+    };
+  })
