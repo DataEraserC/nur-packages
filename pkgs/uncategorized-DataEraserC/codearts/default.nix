@@ -4,6 +4,7 @@
   fetchurl,
   autoPatchelfHook,
   makeWrapper,
+  python3,
   bashInteractive,
   coreutils,
   git,
@@ -37,7 +38,25 @@ stdenv.mkDerivation (finalAttrs: {
   nativeBuildInputs = [
     autoPatchelfHook
     makeWrapper
+    python3
   ];
+
+  # The launcher's QP blacklist disables the `acp` subcommand; the Bun SEA
+  # payload is plaintext and position-indexed, so the edit must be
+  # equal-length: flip the trailing "acp" entry to "acq".
+  postPatch = ''
+    python3 - <<'PY'
+    import sys
+
+    old = b'["web","providers","provider","model","github","pr","extensions","plugin","db","acp"]'
+    new = b'["web","providers","provider","model","github","pr","extensions","plugin","db","acq"]'
+    data = open("agentkernel", "rb").read()
+    count = data.count(old)
+    if count != 1:
+        sys.exit("expected exactly one QP command blacklist literal, found %d" % count)
+    open("agentkernel", "wb").write(data.replace(old, new))
+    PY
+  '';
 
   nativeInstallCheckInputs = [
     versionCheckHook
