@@ -1,14 +1,18 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"image/png"
@@ -17,8 +21,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"syscall"
 	"time"
+	"unsafe"
 
 	"github.com/skip2/go-qrcode"
 )
@@ -176,14 +183,57 @@ type deviceInfo struct {
 	Os            string `json:"os"`
 }
 
+// ensureLoggedOut refuses a second login while the bridge store already holds
+// a usable token, so --login* never silently replaces a working credential.
+func ensureLoggedOut(state localState) error {
+	existing, err := readTokenStore(state)
+	if err == nil && existing.AccessToken != "" && (existing.ExpiresAt == 0 || existing.ExpiresAt > time.Now().UnixMilli()) {
+		return errors.New("already logged in (bridge). Run `mobileclaw-acp --logout` first to re-login")
+	}
+	return nil
+}
+
+// deviceBody is the identity payload the manager expects on every auth call:
+// the device fields plus per-call extras.
+func deviceBody(device deviceInfo, extra map[string]any) map[string]any {
+	body := map[string]any{
+		"deviceId":      device.DeviceID,
+		"hostname":      device.Hostname,
+		"mac":           device.Mac,
+		"clientVersion": device.ClientVersion,
+		"os":            device.Os,
+	}
+	for key, value := range extra {
+		body[key] = value
+	}
+	return body
+}
+
+// storeLogin exchanges a login/refresh payload for the bridge token store.
+func storeLogin(state localState, device deviceInfo, loginResp map[string]any) error {
+	access, refresh, expires := unwrapLogin(loginResp)
+	if access == "" {
+		return fmt.Errorf("login response has no accessToken: %.200s", mustJSON(loginResp))
+	}
+	if err := writeTokenStore(state, storedToken{
+		AccessToken:  access,
+		RefreshToken: refresh,
+		ExpiresAt:    expires,
+		DeviceID:     device.DeviceID,
+	}); err != nil {
+		return err
+	}
+	fmt.Println("Logged in. Token stored in", state.tokenPath)
+	return nil
+}
+
 func loginQR(state localState) error {
 	device, err := resolveDevice(state)
 	if err != nil {
 		return err
 	}
-	existing, err := readTokenStore(state)
-	if err == nil && existing.AccessToken != "" && (existing.ExpiresAt == 0 || existing.ExpiresAt > time.Now().UnixMilli()) {
-		fmt.Println("already logged in (bridge). Run `mobileclaw-acp --logout` first to re-login.")
+	if err := ensureLoggedOut(state); err != nil {
+		fmt.Println(err)
 		return nil
 	}
 
@@ -229,6 +279,9 @@ func loginQR(state localState) error {
 			"deviceId": device.DeviceID, "hostname": device.Hostname, "mac": device.Mac,
 			"clientVersion": device.ClientVersion, "os": device.Os, "qrId": qr.QrID,
 		}, &stateResp); err != nil {
+			// Silent polling hid the vendor's {"result":"0"} shape from the
+			// renderer: keep the failure visible, the login must not sit mute.
+			fmt.Fprintln(os.Stderr, "qrstate poll failed:", err)
 			continue
 		}
 		switch stateResp.Result {
@@ -237,30 +290,171 @@ func loginQR(state localState) error {
 		case "2":
 			fmt.Fprintln(os.Stderr, "Confirmed on the phone; exchanging for a token ...")
 			var loginResp map[string]any
-			if err := managerPost("/auth/qrlogin", map[string]any{
-				"deviceId": device.DeviceID, "hostname": device.Hostname, "mac": device.Mac,
-				"clientVersion": device.ClientVersion, "os": device.Os, "qrId": qr.QrID,
-			}, &loginResp); err != nil {
+			if err := managerPost("/auth/qrlogin", deviceBody(device, map[string]any{"qrId": qr.QrID}), &loginResp); err != nil {
 				return fmt.Errorf("token exchange failed: %w", err)
 			}
-			access, refresh, expires := unwrapLogin(loginResp)
-			if access == "" {
-				return fmt.Errorf("login response has no accessToken: %.200s", mustJSON(loginResp))
-			}
-			if err := writeTokenStore(state, storedToken{
-				AccessToken:  access,
-				RefreshToken: refresh,
-				ExpiresAt:    expires,
-				DeviceID:     device.DeviceID,
-			}); err != nil {
-				return err
-			}
-			fmt.Println("Logged in. Token stored in", state.tokenPath)
-			return nil
+			return storeLogin(state, device, loginResp)
 		case "-1":
 			return errors.New("QR code expired; rerun mobileclaw-acp --login")
 		}
 	}
+}
+
+// --- phone and password login ----------------------------------------------------
+//
+// The desktop renderer offers two non-QR flows, both keyed to the same device
+// fields the QR flow uses (reversed from the renderer bundle, 2026-11-29):
+//   - SMS code: POST /auth/captcha {device, phoneEnc} sends the code, then
+//     POST /auth/login {device, captcha=<code>, phoneEnc} returns the token.
+//   - Password: POST /auth/password/login {device, phoneEnc, passwordEnc}.
+// phoneEnc/passwordEnc are RSAES-PKCS1-V1_5 over the embedded public key,
+// base64. SIM one-tap login (/auth/sim/login) needs carrier SIM provisioning
+// and is not reachable from a desktop CLI.
+
+// managerRSAPublicKeyPEM is embedded in the desktop renderer and used for
+// phoneEnc/passwordEnc. The label says PKCS#1 but the DER is SubjectPublicKeyInfo;
+// parse both shapes.
+const managerRSAPublicKeyPEM = `-----BEGIN RSA PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuq7b8g1uhnRitWzqgx4P
+suXsDpJqg17imlz7vToQIAziX9IcclWE0sGXiQzsCTKHr4zFASc6GIQsJgjph9n7
+jBzChmBul2+KhIbXzxzOC/ohUZWXq7k1OC+Kj3jD8V6LXwi3WE0+lU5q8AJ3FDGX
+X4L7ibvohuic/FfeDBgJ6BaGCr7AnzxCj7BjU/5di1ThhSZoxVR0C16Yerk5bwo5
+odmHKiu5jgjaT67oJTjLFnb7MXiMKB+8lNT016bcmOcE7BGCxcUSQANcJUPftVdu
+cdlk5qN4D0Z1rcxb+s69O+wcprFkl0iAtE+vv8sFX/B0iIzpB9Mak+kC+sbjuYuX
+AwIDAQAB
+-----END RSA PUBLIC KEY-----`
+
+// managerEncrypt mirrors the renderer's ii.encrypt: RSA PKCS1 v1.5, base64.
+func managerEncrypt(plain string) (string, error) {
+	block, _ := pem.Decode([]byte(managerRSAPublicKeyPEM))
+	if block == nil {
+		return "", errors.New("embedded RSA public key is not valid PEM")
+	}
+	var pub *rsa.PublicKey
+	if key, err := x509.ParsePKIXPublicKey(block.Bytes); err == nil {
+		rsaKey, ok := key.(*rsa.PublicKey)
+		if !ok {
+			return "", errors.New("embedded login key is not RSA")
+		}
+		pub = rsaKey
+	} else if key, err := x509.ParsePKCS1PublicKey(block.Bytes); err == nil {
+		pub = key
+	} else {
+		return "", errors.New("embedded RSA public key does not parse")
+	}
+	ciphertext, err := rsa.EncryptPKCS1v15(rand.Reader, pub, []byte(plain))
+	if err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(ciphertext), nil
+}
+
+func validPhone(phone string) bool {
+	match, _ := regexp.MatchString(`^1[3-9]\d{9}$`, phone)
+	return match
+}
+
+func loginPhone(state localState, phone string) error {
+	if !validPhone(phone) {
+		return fmt.Errorf("%q is not a mainland China mobile number", phone)
+	}
+	device, err := resolveDevice(state)
+	if err != nil {
+		return err
+	}
+	if err := ensureLoggedOut(state); err != nil {
+		fmt.Println(err)
+		return nil
+	}
+	phoneEnc, err := managerEncrypt(phone)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stderr, "Requesting an SMS login code ...")
+	if err := managerPost("/auth/captcha", deviceBody(device, map[string]any{"phoneEnc": phoneEnc}), nil); err != nil {
+		return fmt.Errorf("send SMS code: %w", err)
+	}
+	fmt.Fprintln(os.Stderr, "SMS code sent; type it in and press Enter:")
+	code, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && code == "" {
+		return err
+	}
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return errors.New("empty SMS code")
+	}
+	fmt.Fprintln(os.Stderr, "Exchanging the code for a token ...")
+	var loginResp map[string]any
+	if err := managerPost("/auth/login", deviceBody(device, map[string]any{"phoneEnc": phoneEnc, "captcha": code}), &loginResp); err != nil {
+		return fmt.Errorf("SMS code login failed: %w", err)
+	}
+	return storeLogin(state, device, loginResp)
+}
+
+func loginPassword(state localState, phone string) error {
+	if !validPhone(phone) {
+		return fmt.Errorf("%q is not a mainland China mobile number", phone)
+	}
+	device, err := resolveDevice(state)
+	if err != nil {
+		return err
+	}
+	if err := ensureLoggedOut(state); err != nil {
+		fmt.Println(err)
+		return nil
+	}
+	phoneEnc, err := managerEncrypt(phone)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stderr, "Enter the account password (input hidden):")
+	password, err := readPasswordStdin()
+	if err != nil {
+		return err
+	}
+	if password == "" {
+		return errors.New("empty password")
+	}
+	passwordEnc, err := managerEncrypt(password)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stderr, "Exchanging the password for a token ...")
+	var loginResp map[string]any
+	if err := managerPost("/auth/password/login", deviceBody(device, map[string]any{
+		"phoneEnc": phoneEnc, "passwordEnc": passwordEnc,
+	}), &loginResp); err != nil {
+		return fmt.Errorf("password login failed: %w", err)
+	}
+	return storeLogin(state, device, loginResp)
+}
+
+// readPasswordStdin turns off echo on stdin for one line; best effort, falling
+// back to visible input when the terminal ioctl is unavailable (pipe, test).
+func readPasswordStdin() (string, error) {
+	var old syscall.Termios
+	if err := ioctlTermios(int(syscall.Stdin), syscall.TCGETS, &old); err == nil {
+		noecho := old
+		noecho.Lflag &^= syscall.ECHO
+		if err := ioctlTermios(int(syscall.Stdin), syscall.TCSETS, &noecho); err == nil {
+			defer ioctlTermios(int(syscall.Stdin), syscall.TCSETS, &old)
+		}
+	}
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && line == "" {
+		return "", err
+	}
+	fmt.Fprintln(os.Stderr)
+	return strings.TrimRight(line, "\r\n"), nil
+}
+
+func ioctlTermios(fd int, req uint, termios *syscall.Termios) error {
+	_, _, errno := syscall.Syscall6(syscall.SYS_IOCTL, uintptr(fd), uintptr(req),
+		uintptr(unsafe.Pointer(termios)), 0, 0, 0)
+	if errno != 0 {
+		return errno
+	}
+	return nil
 }
 
 // managerPost posts JSON to the manager API and unwraps either the raw body
@@ -283,10 +477,21 @@ func managerPost(path string, body any, out any) error {
 	if resp.StatusCode >= 300 {
 		return fmt.Errorf("%s: %d %s", path, resp.StatusCode, strings.TrimSpace(string(data)))
 	}
+	return parseManagerResponse(data, out)
+}
+
+// parseManagerResponse unwraps a {result: {...}} envelope only when the value
+// is an object. The manager mixes shapes: /auth/qrcode answers flat, but
+// /auth/qrstate answers {"result":"0"} — unwrapping the string left a bare
+// JSON string that cannot unmarshal into a struct, which silently killed the
+// QR poll loop (regression 2026-11-29: scanned confirmations never landed).
+func parseManagerResponse(data []byte, out any) error {
 	var envelope struct {
 		Result json.RawMessage `json:"result"`
 	}
-	if json.Unmarshal(data, &envelope) == nil && len(envelope.Result) > 0 && string(envelope.Result) != "null" {
+	if json.Unmarshal(data, &envelope) == nil && len(envelope.Result) > 0 &&
+		string(envelope.Result) != "null" &&
+		strings.HasPrefix(strings.TrimSpace(string(envelope.Result)), "{") {
 		data = envelope.Result
 	}
 	if out == nil {
@@ -518,16 +723,7 @@ func managerPostWithBearer(path, token string, body any, out any) error {
 	if resp.StatusCode >= 300 {
 		return fmt.Errorf("%s: %d %s", path, resp.StatusCode, strings.TrimSpace(string(data)))
 	}
-	var envelope struct {
-		Result json.RawMessage `json:"result"`
-	}
-	if json.Unmarshal(data, &envelope) == nil && len(envelope.Result) > 0 && string(envelope.Result) != "null" {
-		data = envelope.Result
-	}
-	if out == nil {
-		return nil
-	}
-	return json.Unmarshal(data, out)
+	return parseManagerResponse(data, out)
 }
 
 // --- small file helpers ----------------------------------------------------------

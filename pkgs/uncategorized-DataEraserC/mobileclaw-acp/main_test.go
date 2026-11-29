@@ -933,6 +933,59 @@ func TestPaginateSessionsCursor(t *testing.T) {
 	}
 }
 
+// The manager mixes response shapes. /auth/qrstate answers {"result":"0"}:
+// unwrapping the envelope left a bare JSON string that fails to unmarshal into
+// a struct, and the QR poll loop ignored the error — scanned confirmations
+// never landed (regression 2026-11-29: --login sat silent after the phone
+// confirmed). Envelope unwrapping must only fire on JSON objects.
+func TestManagerResponseShapes(t *testing.T) {
+	var state struct {
+		Result string `json:"result"`
+	}
+	if err := parseManagerResponse([]byte(`{"result":"0"}`), &state); err != nil || state.Result != "0" {
+		t.Fatalf("string envelope: err=%v result=%q", err, state.Result)
+	}
+	var flat struct {
+		QrID string `json:"qrId"`
+	}
+	if err := parseManagerResponse([]byte(`{"qrId":"abc","expiresInSeconds":120}`), &flat); err != nil || flat.QrID != "abc" {
+		t.Fatalf("flat body: err=%v qrId=%q", err, flat.QrID)
+	}
+	var nested struct {
+		Token string `json:"accessToken"`
+	}
+	if err := parseManagerResponse([]byte(`{"result":{"accessToken":"tok"}}`), &nested); err != nil || nested.Token != "tok" {
+		t.Fatalf("object envelope: err=%v token=%q", err, nested.Token)
+	}
+	if err := parseManagerResponse([]byte(`{"result":null,"accessToken":"tok"}`), &nested); err != nil || nested.Token != "tok" {
+		t.Fatalf("null envelope: err=%v token=%q", err, nested.Token)
+	}
+}
+
+// The renderer encrypts phoneEnc/passwordEnc with the embedded public key:
+// RSA PKCS1 v1.5, base64. Assert the shape instead of a fixed ciphertext —
+// PKCS1 v1.5 randomizes.
+func TestManagerEncryptRSA(t *testing.T) {
+	ciphertext, err := managerEncrypt("13800138000")
+	if err != nil {
+		t.Fatalf("managerEncrypt: %v", err)
+	}
+	raw, err := base64.StdEncoding.DecodeString(ciphertext)
+	if err != nil {
+		t.Fatalf("ciphertext is not base64: %v", err)
+	}
+	if len(raw) != 256 {
+		t.Fatalf("ciphertext is %d bytes, want 256 (RSA-2048)", len(raw))
+	}
+	again, err := managerEncrypt("13800138000")
+	if err != nil {
+		t.Fatalf("managerEncrypt again: %v", err)
+	}
+	if again == ciphertext {
+		t.Fatal("PKCS1 v1.5 encryption must be randomized per call")
+	}
+}
+
 // test crypto shims keep the imports honest in this file.
 func sha256Sum(data []byte) []byte {
 	sum := sha256.Sum256(data)

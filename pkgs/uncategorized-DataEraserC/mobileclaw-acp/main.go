@@ -63,6 +63,22 @@ func main() {
 				fatal(err)
 			}
 			return
+		case "--login-phone":
+			if len(args) < 2 {
+				fatal(errors.New("usage: mobileclaw-acp --login-phone <phone>"))
+			}
+			if err := loginPhone(state, args[1]); err != nil {
+				fatal(err)
+			}
+			return
+		case "--login-password":
+			if len(args) < 2 {
+				fatal(errors.New("usage: mobileclaw-acp --login-password <phone>"))
+			}
+			if err := loginPassword(state, args[1]); err != nil {
+				fatal(err)
+			}
+			return
 		case "--login-status":
 			if err := printLoginStatus(state); err != nil {
 				fatal(err)
@@ -105,22 +121,27 @@ func usage() {
 	fmt.Println(`mobileclaw-acp — terminal and ACP client for the MobileClaw agent engine
 
 USAGE:
-  mobileclaw-acp                 open the terminal UI
-  mobileclaw-acp --resume <id>   resume an engine session in the terminal UI
-  mobileclaw-acp --acp           speak ACP over stdio (used by WebMux)
-  mobileclaw-acp --login         log in by scanning a QR code in the terminal
-  mobileclaw-acp --login-status  show whether a usable token is present
-  mobileclaw-acp --logout        forget the bridge's own login
-  mobileclaw-acp --version       print the version
-  mobileclaw-acp --help          print this help
+  mobileclaw-acp                       open the terminal UI
+  mobileclaw-acp --resume <id>         resume an engine session in the terminal UI
+  mobileclaw-acp --acp                 speak ACP over stdio (used by WebMux)
+  mobileclaw-acp --login               log in by scanning a QR code in the terminal
+  mobileclaw-acp --login-phone <phone> log in with an SMS code sent to the phone
+  mobileclaw-acp --login-password <phone>
+                                       log in with the account password (input hidden)
+  mobileclaw-acp --login-status        show whether a usable token is present
+  mobileclaw-acp --logout              forget the bridge's own login
+  mobileclaw-acp --version             print the version
+  mobileclaw-acp --help                print this help
 
 STATE:
   Multi-instance runs keep state under the instance HOME (~/.mobileclaw-acp).
   Direct runs keep state under $XDG_STATE_HOME/mobileclaw-acp, independent
   from both the desktop client and other accounts. MOBILECLAW_ACP_HOME
-  overrides the root. Login tokens live in <root>/bridge/token.json; the
-  desktop client's own ~/.config/com.cmss.mobileclaw-desktop/config.json is
-  reused read-only when it holds a valid token.`)
+  overrides the root. MOBILECLAW_ACP_AUTH_HOME overrides only the login token
+  store, letting several instances share one login. Tokens live in
+  <root>/bridge/token.json; the desktop client's own
+  ~/.config/com.cmss.mobileclaw-desktop/config.json is reused read-only when
+  it holds a valid token.`)
 }
 
 func fatal(err error) {
@@ -156,6 +177,12 @@ func prepareState() (localState, error) {
 		configPath: filepath.Join(home, "engine.json"),
 		tokenPath:  filepath.Join(home, "bridge", "token.json"),
 		logDir:     filepath.Join(home, "log"),
+	}
+	// MOBILECLAW_ACP_AUTH_HOME moves only the login token store (and login
+	// state generally) to a shared root, so several instances — multi-instance
+	// accounts — can use one login while engine state stays per-instance.
+	if authHome := os.Getenv("MOBILECLAW_ACP_AUTH_HOME"); authHome != "" {
+		state.tokenPath = filepath.Join(authHome, "bridge", "token.json")
 	}
 	for _, dir := range []string{
 		state.home,
