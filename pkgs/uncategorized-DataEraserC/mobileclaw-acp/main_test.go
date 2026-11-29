@@ -892,6 +892,88 @@ func TestMaterializeEngineTokenWritesProviderKeys(t *testing.T) {
 	}
 }
 
+// tokenSource returns an expired bridge token with an "expired:" prefix.
+// serveACP once stamped that garbage string into engine.json verbatim, and
+// the engine then failed every request with 401 "Invalid token". The expired
+// path must instead clear the stamp so the paired desktop login can win.
+func TestClearEngineTokenRemovesStampedKeys(t *testing.T) {
+	dir := t.TempDir()
+	state := localState{configPath: filepath.Join(dir, "engine.json")}
+	if err := materializeEngineToken(state, "tok-123"); err != nil {
+		t.Fatal(err)
+	}
+	if err := clearEngineToken(state); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(state.configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "tok-123") {
+		t.Fatalf("stale apiKey survived: %s", raw)
+	}
+	var cfg struct {
+		Provider map[string]struct {
+			Options map[string]json.RawMessage `json:"options"`
+		} `json:"provider"`
+	}
+	if json.Unmarshal(raw, &cfg) != nil {
+		t.Fatalf("bad engine.json: %s", raw)
+	}
+	for _, id := range []string{"ecloud-desktop", "ecloud"} {
+		entry, ok := cfg.Provider[id]
+		if !ok {
+			t.Fatalf("provider %s vanished instead of losing its apiKey", id)
+		}
+		if _, ok := entry.Options["apiKey"]; ok {
+			t.Fatalf("provider %s still has apiKey", id)
+		}
+	}
+
+	// Clearing twice, or clearing with no file at all, must stay silent.
+	if err := clearEngineToken(state); err != nil {
+		t.Fatalf("second clear: %v", err)
+	}
+	state.configPath = filepath.Join(dir, "missing.json")
+	if err := clearEngineToken(state); err != nil {
+		t.Fatalf("clear without engine.json: %v", err)
+	}
+}
+
+// The vendor's expiresAt arrives as epoch seconds/millis (bare or string) or
+// a date-time string. Sscanf once read the leading "2026" of a date string as
+// an epoch and multiplied it to 2026000, so every token was born "expired"
+// and the bridge stamped "expired:<token>" into engine.json — the engine then
+// failed every request with 401 "Invalid token" (2026-11-29).
+func TestUnwrapLoginExpiresAtShapes(t *testing.T) {
+	cases := []struct {
+		name  string
+		value any
+		want  int64 // 0 means "no usable expiry"
+	}{
+		{"epoch seconds float", float64(1795969556), 1795969556000},
+		{"epoch millis float", float64(1795969556801), 1795969556801},
+		{"epoch seconds string", "1795969556", 1795969556000},
+		{"date string", "2026-12-30 15:04:05",
+			time.Date(2026, 12, 30, 15, 4, 5, 0, time.Local).UnixMilli()},
+		{"date string ISO T", "2026-12-30T15:04:05",
+			time.Date(2026, 12, 30, 15, 4, 5, 0, time.Local).UnixMilli()},
+		{"date string RFC3339", "2026-12-30T15:04:05+08:00",
+			time.Date(2026, 12, 30, 15, 4, 5, 0, time.FixedZone("+08", 8*3600)).UnixMilli()},
+		{"year mis-parse shape", "2026-12-30", 0}, // must not become 2026000
+		{"garbage", "not-a-date", 0},
+		{"empty string", "", 0},
+		{"nil", nil, 0},
+		{"absurd number", float64(2026000), 0},
+	}
+	for _, tc := range cases {
+		_, _, got := unwrapLogin(map[string]any{"expiresAt": tc.value})
+		if got != tc.want {
+			t.Fatalf("%s: got %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestSplitModelID(t *testing.T) {
 	cases := []struct {
 		in       string

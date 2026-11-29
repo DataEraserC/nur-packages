@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -501,27 +502,45 @@ func parseManagerResponse(data []byte, out any) error {
 }
 
 // unwrapLogin pulls accessToken/refreshToken/expiresAt out of a login or
-// refresh response, accepting both epoch-seconds and epoch-millis expiry.
+// refresh response, accepting every expiry shape the vendor uses.
 func unwrapLogin(body map[string]any) (string, string, int64) {
 	access, _ := body["accessToken"].(string)
 	refresh, _ := body["refreshToken"].(string)
-	expires := int64(0)
-	switch v := body["expiresAt"].(type) {
-	case float64:
-		expires = int64(v)
-		if expires > 0 && expires < 1e10 {
-			expires *= 1000
+	return access, refresh, expiresAtMillis(body["expiresAt"])
+}
+
+// expiresAtMillis normalizes the vendor's expiresAt shapes: epoch numbers in
+// seconds or millis (bare or as a string) and date-time strings. A date like
+// "2026-12-30 15:04:05" once went through Sscanf, which read the leading
+// "2026" as an epoch and multiplied it — every token was born "expired"
+// (2026-11-29). Anything that does not parse, or parses before 2020, becomes
+// 0: no expiry information beats a nonsense deadline.
+func expiresAtMillis(v any) int64 {
+	const floor = int64(1577836800000) // 2020-01-01
+	normalize := func(ms int64) int64 {
+		if ms > 0 && ms < 1e10 {
+			ms *= 1000 // seconds
 		}
+		if ms < floor {
+			return 0
+		}
+		return ms
+	}
+	switch v := v.(type) {
+	case float64:
+		return normalize(int64(v))
 	case string:
-		var parsed int64
-		if _, err := fmt.Sscanf(v, "%d", &parsed); err == nil {
-			expires = parsed
-			if expires > 0 && expires < 1e10 {
-				expires *= 1000
+		s := strings.TrimSpace(v)
+		if parsed, err := strconv.ParseInt(s, 10, 64); err == nil {
+			return normalize(parsed)
+		}
+		for _, layout := range []string{"2006-01-02 15:04:05", "2006-01-02T15:04:05", time.RFC3339} {
+			if ts, err := time.ParseInLocation(layout, s, time.Local); err == nil {
+				return normalize(ts.UnixMilli())
 			}
 		}
 	}
-	return access, refresh, expires
+	return 0
 }
 
 func resolveDevice(state localState) (deviceInfo, error) {

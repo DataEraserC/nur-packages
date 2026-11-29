@@ -59,24 +59,36 @@ func main() {
 	if len(args) > 0 {
 		switch args[0] {
 		case "--login":
-			if err := loginQR(state); err != nil {
-				fatal(err)
+			// One login entry, zcode `login --provider` style: the first
+			// argument picks the method, bare --login stays the QR flow.
+			method, rest := "qr", args[1:]
+			if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+				method, rest = rest[0], rest[1:]
 			}
-			return
-		case "--login-phone":
-			if len(args) < 2 {
-				fatal(errors.New("usage: mobileclaw-acp --login-phone <phone>"))
-			}
-			if err := loginPhone(state, args[1]); err != nil {
-				fatal(err)
-			}
-			return
-		case "--login-password":
-			if len(args) < 2 {
-				fatal(errors.New("usage: mobileclaw-acp --login-password <phone>"))
-			}
-			if err := loginPassword(state, args[1]); err != nil {
-				fatal(err)
+			switch method {
+			case "qr":
+				if len(rest) > 0 {
+					fatal(errors.New("usage: mobileclaw-acp --login qr"))
+				}
+				if err := loginQR(state); err != nil {
+					fatal(err)
+				}
+			case "sms":
+				if len(rest) != 1 {
+					fatal(errors.New("usage: mobileclaw-acp --login sms <phone>"))
+				}
+				if err := loginPhone(state, rest[0]); err != nil {
+					fatal(err)
+				}
+			case "password":
+				if len(rest) != 1 {
+					fatal(errors.New("usage: mobileclaw-acp --login password <phone>"))
+				}
+				if err := loginPassword(state, rest[0]); err != nil {
+					fatal(err)
+				}
+			default:
+				fatal(fmt.Errorf("unknown login method %q (qr, sms, password)", method))
 			}
 			return
 		case "--login-status":
@@ -125,8 +137,9 @@ USAGE:
   mobileclaw-acp --resume <id>         resume an engine session in the terminal UI
   mobileclaw-acp --acp                 speak ACP over stdio (used by WebMux)
   mobileclaw-acp --login               log in by scanning a QR code in the terminal
-  mobileclaw-acp --login-phone <phone> log in with an SMS code sent to the phone
-  mobileclaw-acp --login-password <phone>
+  mobileclaw-acp --login qr            same as --login
+  mobileclaw-acp --login sms <phone>   log in with an SMS code sent to the phone
+  mobileclaw-acp --login password <phone>
                                        log in with the account password (input hidden)
   mobileclaw-acp --login-status        show whether a usable token is present
   mobileclaw-acp --logout              forget the bridge's own login
@@ -280,11 +293,20 @@ func serveACP(state localState, resumeID string, args []string) error {
 	// itself (DesktopConfig), so it needs no wiring. A bridge-owned token
 	// (token.json or MOBILECLAW_ACP_TOKEN) is stamped into the workspace
 	// engine.json instead, because the engine only falls back to
-	// DesktopConfig when no provider apiKey is configured.
+	// DesktopConfig when no provider apiKey is configured. An expired bridge
+	// token must NOT be stamped — tokenSource returns it with an "expired:"
+	// prefix, and stamping that string is what produced the engine's
+	// 401 "Invalid token" (2026-11-29): clear the stale stamp instead, so a
+	// paired desktop login can take over.
 	token, source := tokenSource(state)
 	switch {
 	case token == "":
 		fmt.Fprintln(os.Stderr, "mobileclaw-acp: no login token; prompts will fail until `mobileclaw-acp --login`")
+	case strings.HasPrefix(token, "expired:"):
+		fmt.Fprintln(os.Stderr, "mobileclaw-acp: bridge token expired; run `mobileclaw-acp --login <method>` — the paired desktop login, if any, takes over")
+		if err := clearEngineToken(state); err != nil {
+			return err
+		}
 	case source == "desktop login (~/.config/com.cmss.mobileclaw-desktop)":
 		// engine reads it natively
 	default:
@@ -321,6 +343,52 @@ func serveACP(state localState, resumeID string, args []string) error {
 		return err
 	}
 	return engine.Wait()
+}
+
+// clearEngineToken removes a previously stamped provider apiKey from
+// engine.json, so the engine stops using a stale bridge token and falls back
+// to DesktopConfig — the paired desktop login, when it holds one. It is the
+// counterpart of materializeEngineToken for the expired-token path: leaving
+// the old stamp in place would keep the dead token winning over DesktopConfig.
+func clearEngineToken(state localState) error {
+	raw, err := readFileLimited(state.configPath, 16<<20)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	var config map[string]any
+	if json.Unmarshal(raw, &config) != nil {
+		return nil
+	}
+	provider, _ := config["provider"].(map[string]any)
+	if provider == nil {
+		return nil
+	}
+	changed := false
+	for _, providerID := range []string{"ecloud-desktop", "ecloud"} {
+		entry, _ := provider[providerID].(map[string]any)
+		if entry == nil {
+			continue
+		}
+		options, _ := entry["options"].(map[string]any)
+		if options == nil {
+			continue
+		}
+		if _, ok := options["apiKey"]; ok {
+			delete(options, "apiKey")
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	encoded, err := json.MarshalIndent(config, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileSync0600(state.configPath, encoded)
 }
 
 // materializeEngineToken stamps a bridge-owned token into engine.json as the
