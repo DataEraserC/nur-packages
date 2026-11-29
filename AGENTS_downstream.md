@@ -6,6 +6,15 @@
 - Fork 仓库管理、维护者列表、AI 参与记录等 Fork 特有规则见 [`pkgs/uncategorized-DataEraserC/_docs/AGENTS.md`](pkgs/uncategorized-DataEraserC/_docs/AGENTS.md) 中的「Fork 特有规则」章节；自有模块的规则在 [`modules/AGENTS.md`](modules/AGENTS.md)；单包经验在各包目录的 `AGENTS.md`
 - **更新 WebMux、`webmux-acp`、`codebuddy-acp` 或其 nix-config 接线时**，先读 [`webmux-codebuddy-acp-requirements.md`](pkgs/uncategorized-DataEraserC/_docs/webmux-codebuddy-acp-requirements.md)，按稳定需求 ID 逐项验证并在交付摘要记录结果；该文件是这些跨包/跨仓不变量的单一事实源
 
+## 共享主树的 git 纪律（多会话）
+
+多个会话共用同一个 main 检出时，主树上只做 fast-forward 合并与只读检查：
+
+- `git reset`、`git rebase`、`commit --amend` 一类历史改写只允许在自己的 worktree 分支上执行——`reset HEAD~1` 撤的是「当前 main 顶端」，那个顶端很可能是别的会话刚落的提交（2026-11-30：一个会话的 `reset HEAD~1` 与 `rebase origin/main` 丢弃了另一会话已合并/未推送的提交，靠 reflog 全部找回）。
+- 需要撤销自己已落的提交时用 `git revert`（生成反向提交），不用 reset。
+- 提交前先 `git log --oneline -3` 看一眼顶端；如果顶端是其他会话的提交而你想撤自己的，先确认哪个才是你的。
+- 工作树里发现来源不明的未暂存改动时不要顺手 `checkout --` 丢弃——先看内容（可能是丢失提交的残留）。
+
 ## 提交信息格式
 
 - 自动化提交用 `auto: update packages`；整仓库性修复可用描述性标题，如 `Fix Hydra build failures (eval <id>)`（下游修订：上游原文此处的示例为 `Fix package evaluation errors`）
