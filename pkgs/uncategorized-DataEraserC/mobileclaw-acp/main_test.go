@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -8,6 +9,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -940,3 +944,55 @@ func aesNewCipher(key []byte) (cipher.Block, error) { return aes.NewCipher(key) 
 func cipherNewGCM(block cipher.Block) (cipher.AEAD, error) { return cipher.NewGCM(block) }
 
 func randRead(b []byte) (int, error) { return rand.Read(b) }
+
+// The vendor returns qrCodeBase64 wrapped at 60 columns with spaces; the
+// desktop renderer's atob strips all whitespace, but Go's StdEncoding only
+// skips \r\n, so renderTerminalQR must drop the whitespace itself.
+// Regression: "illegal base64 data at input byte 60" on --login.
+func TestRenderTerminalQRHandlesWhitespaceWrappedBase64(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	for y := 0; y < 8; y++ {
+		for x := 0; x < 8; x++ {
+			if y < 4 {
+				img.Set(x, y, color.Black)
+			} else {
+				img.Set(x, y, color.White)
+			}
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("encode fixture png: %v", err)
+	}
+	encoded := base64.StdEncoding.EncodeToString(buf.Bytes())
+
+	var wrapped strings.Builder
+	for i, r := range encoded {
+		if i > 0 && i%60 == 0 {
+			wrapped.WriteByte(' ')
+		}
+		wrapped.WriteRune(r)
+	}
+
+	for name, payload := range map[string]string{"plain": encoded, "space-wrapped": wrapped.String()} {
+		stdout := os.Stdout
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatalf("pipe: %v", err)
+		}
+		os.Stdout = w
+		err = renderTerminalQR(payload)
+		os.Stdout = stdout
+		w.Close()
+		if err != nil {
+			t.Fatalf("%s payload: renderTerminalQR: %v", name, err)
+		}
+		out, err := io.ReadAll(r)
+		if err != nil {
+			t.Fatalf("%s payload: read captured stdout: %v", name, err)
+		}
+		if !strings.Contains(string(out), "█") || !strings.Contains(string(out), " ") {
+			t.Fatalf("%s payload: render lost dark or light cells: %q", name, string(out))
+		}
+	}
+}

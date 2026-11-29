@@ -358,9 +358,19 @@ func uuid4() (string, error) {
 }
 
 // renderTerminalQR decodes the vendor's QR PNG and prints it as half-block
-// characters; the QR is black-on-white so the mapping is direct.
+// characters; the QR is black-on-white so the mapping is direct. The vendor
+// wraps the base64 payload at 60 columns with spaces — the desktop renderer's
+// atob strips all whitespace, Go's StdEncoding only skips \r\n — so drop ASCII
+// whitespace before decoding.
 func renderTerminalQR(pngBase64 string) error {
-	raw, err := base64.StdEncoding.DecodeString(pngBase64)
+	clean := strings.Map(func(r rune) rune {
+		switch r {
+		case ' ', '\t', '\n', '\v', '\f', '\r':
+			return -1
+		}
+		return r
+	}, pngBase64)
+	raw, err := base64.StdEncoding.DecodeString(clean)
 	if err != nil {
 		return err
 	}
