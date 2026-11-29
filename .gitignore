@@ -18,3 +18,5 @@ update-logs/
 .box-agent-scratch/
 .zcode/
 state/
+.codeartsdoer/
+.security/
