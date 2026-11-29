@@ -137,11 +137,9 @@ STATE:
   Multi-instance runs keep state under the instance HOME (~/.mobileclaw-acp).
   Direct runs keep state under $XDG_STATE_HOME/mobileclaw-acp, independent
   from both the desktop client and other accounts. MOBILECLAW_ACP_HOME
-  overrides the root. MOBILECLAW_ACP_AUTH_HOME overrides only the login token
-  store, letting several instances share one login. Tokens live in
-  <root>/bridge/token.json; the desktop client's own
-  ~/.config/com.cmss.mobileclaw-desktop/config.json is reused read-only when
-  it holds a valid token.`)
+  overrides the root. Login tokens live in <root>/bridge/token.json; the
+  desktop client's own ~/.config/com.cmss.mobileclaw-desktop/config.json is
+  reused read-only when it holds a valid token.`)
 }
 
 func fatal(err error) {
@@ -177,12 +175,6 @@ func prepareState() (localState, error) {
 		configPath: filepath.Join(home, "engine.json"),
 		tokenPath:  filepath.Join(home, "bridge", "token.json"),
 		logDir:     filepath.Join(home, "log"),
-	}
-	// MOBILECLAW_ACP_AUTH_HOME moves only the login token store (and login
-	// state generally) to a shared root, so several instances — multi-instance
-	// accounts — can use one login while engine state stays per-instance.
-	if authHome := os.Getenv("MOBILECLAW_ACP_AUTH_HOME"); authHome != "" {
-		state.tokenPath = filepath.Join(authHome, "bridge", "token.json")
 	}
 	for _, dir := range []string{
 		state.home,
