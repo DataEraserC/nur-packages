@@ -19,6 +19,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/skip2/go-qrcode"
 )
 
 // The vendor login lives on the manager API. The QR flow mirrors the desktop
@@ -189,15 +191,28 @@ func loginQR(state localState) error {
 	var qr struct {
 		QrID         string `json:"qrId"`
 		QrCodeBase64 string `json:"qrCodeBase64"`
+		QrCodeURL    string `json:"qrCodeUrl"`
 	}
 	if err := managerPost("/auth/qrcode", device, &qr); err != nil {
 		return fmt.Errorf("create QR code: %w", err)
 	}
-	if qr.QrID == "" || qr.QrCodeBase64 == "" {
+	if qr.QrID == "" || (qr.QrCodeURL == "" && qr.QrCodeBase64 == "") {
 		return errors.New("manager returned an empty QR code")
 	}
-	if err := renderTerminalQR(qr.QrCodeBase64); err != nil {
-		fmt.Fprintln(os.Stderr, "(could not render the QR image in the terminal:", err, ")")
+	// The vendor PNG is 488x488 — one terminal cell per pixel overflows any
+	// terminal. The QR content is exactly qrCodeUrl (verified against the
+	// live API), so render a compact QR from it and print the link as a
+	// login fallback; the vendor image stays as the last resort.
+	switch {
+	case qr.QrCodeURL != "":
+		if err := renderCompactQR(qr.QrCodeURL); err != nil {
+			fmt.Fprintln(os.Stderr, "(could not render the QR code:", err, ")")
+		}
+		fmt.Println("QR link (open on the phone to confirm instead of scanning):", qr.QrCodeURL)
+	default:
+		if err := renderTerminalQR(qr.QrCodeBase64); err != nil {
+			fmt.Fprintln(os.Stderr, "(could not render the QR image in the terminal:", err, ")")
+		}
 	}
 
 	fmt.Println("Scan the QR code with the MobileClaw phone app to confirm ...")
@@ -355,6 +370,39 @@ func uuid4() (string, error) {
 	buf[8] = buf[8]&0x3f | 0x80
 	h := hex.EncodeToString(buf)
 	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:], nil
+}
+
+// renderCompactQR renders the QR content itself at module granularity (one
+// terminal cell per module, half-block rows), sized to fit a normal terminal —
+// unlike the vendor's 488px PNG rendered one cell per pixel.
+func renderCompactQR(content string) error {
+	qr, err := qrcode.New(content, qrcode.Medium)
+	if err != nil {
+		return err
+	}
+	grid := qr.Bitmap() // includes the quiet zone
+	var out bytes.Buffer
+	for y := 0; y < len(grid); y += 2 {
+		for x := range grid[y] {
+			top, bottom := grid[y][x], false
+			if y+1 < len(grid) {
+				bottom = grid[y+1][x]
+			}
+			switch {
+			case top && bottom:
+				out.WriteString("█")
+			case top:
+				out.WriteString("▀")
+			case bottom:
+				out.WriteString("▄")
+			default:
+				out.WriteString(" ")
+			}
+		}
+		out.WriteString("\n")
+	}
+	fmt.Print(out.String())
+	return nil
 }
 
 // renderTerminalQR decodes the vendor's QR PNG and prints it as half-block

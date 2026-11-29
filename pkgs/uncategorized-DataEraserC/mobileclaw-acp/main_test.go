@@ -945,6 +945,43 @@ func cipherNewGCM(block cipher.Block) (cipher.AEAD, error) { return cipher.NewGC
 
 func randRead(b []byte) (int, error) { return rand.Read(b) }
 
+// The compact QR renders the login URL itself, module-granular, so it fits a
+// normal terminal (the vendor PNG at one cell per pixel needs 488 columns).
+func TestRenderCompactQRFitsTerminal(t *testing.T) {
+	content := "https://www.cmpassport.com/h5/js/jssdk_yw_auth/auth/scanAuth.html?traceId=a3912044-13a3-4ae1-81fd-fe05eac98821&appId=300013240375&sign=5184AC9B6B7B855FCD15C60A0CF94E29EBBC2D3CB46074D345DCC5FCD4D06933&authType=4&version=1.0&uuid=FCFA7F4DB85D41A1B50275412CDA5011&timestamp=20261129194953598"
+
+	stdout := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe: %v", err)
+	}
+	os.Stdout = w
+	err = renderCompactQR(content)
+	os.Stdout = stdout
+	w.Close()
+	if err != nil {
+		t.Fatalf("renderCompactQR: %v", err)
+	}
+	out, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatalf("read captured stdout: %v", err)
+	}
+	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	width := len([]rune(lines[0]))
+	for i, line := range lines {
+		if l := len([]rune(line)); l != width {
+			t.Fatalf("line %d width %d differs from %d", i, l, width)
+		}
+	}
+	if width > 100 {
+		t.Fatalf("compact QR is %d columns wide, terminal-sized is the point", width)
+	}
+	if !strings.Contains(string(out), "█") {
+		t.Fatal("render has no dark cells")
+	}
+	t.Logf("compact QR: %d columns x %d rows", width, len(lines))
+}
+
 // The vendor returns qrCodeBase64 wrapped at 60 columns with spaces; the
 // desktop renderer's atob strips all whitespace, but Go's StdEncoding only
 // skips \r\n, so renderTerminalQR must drop the whitespace itself.

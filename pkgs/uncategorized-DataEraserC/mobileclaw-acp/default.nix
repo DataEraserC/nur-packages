@@ -15,7 +15,7 @@ buildGoModule (finalAttrs: {
 
   src = ./.;
 
-  vendorHash = "sha256-XBbpyisxUoaV2KhVUI9INQFA6Hlf8Zf7qRgQ4POucEk=";
+  vendorHash = "sha256-xGPzODAJOls8RyyYdoEbPqz63i4oex41QsF1HNpmWAc=";
 
   ldflags = [
     "-s"
