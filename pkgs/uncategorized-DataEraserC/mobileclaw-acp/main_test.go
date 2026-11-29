@@ -1168,3 +1168,406 @@ func TestRenderTerminalQRHandlesWhitespaceWrappedBase64(t *testing.T) {
 		}
 	}
 }
+
+// --- post-login identity binding ----------------------------------------------
+
+// bindFixtureState writes a stored bare login into a fresh state root.
+func bindFixtureState(t *testing.T) localState {
+	t.Helper()
+	state := localState{
+		home:       t.TempDir(),
+		engineRoot: filepath.Join(t.TempDir(), "engine"),
+		configPath: filepath.Join(t.TempDir(), "engine.json"),
+		tokenPath:  filepath.Join(t.TempDir(), "bridge", "token.json"),
+		logDir:     filepath.Join(t.TempDir(), "log"),
+	}
+	if err := os.MkdirAll(filepath.Dir(state.tokenPath), 0o700); err != nil {
+		t.Fatalf("mkdir bridge dir: %v", err)
+	}
+	st := storedToken{AccessToken: "bare-access", RefreshToken: "bare-refresh", DeviceID: "dev-1"}
+	if err := writeTokenStore(state, st); err != nil {
+		t.Fatalf("seed token store: %v", err)
+	}
+	return state
+}
+
+// bindFixtureManager fakes the manager endpoints postLoginBind talks to and
+// overrides managerBase for the duration. It records every /auth/refresh body
+// and bearer so tests assert the binding request shape.
+func bindFixtureManager(t *testing.T, userSubjects, memberSubjects string, refreshResp map[string]any) (refreshes *[]map[string]any) {
+	t.Helper()
+	refreshes = &[]map[string]any{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/user-subjects", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, userSubjects)
+	})
+	mux.HandleFunc("/member-subjects", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, memberSubjects)
+	})
+	mux.HandleFunc("/auth/refresh", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		*refreshes = append(*refreshes, map[string]any{"bearer": strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "body": body})
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, mustJSON(refreshResp))
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	prev := managerBase
+	managerBase = server.URL
+	t.Cleanup(func() { managerBase = prev })
+	return refreshes
+}
+
+// bindRefreshResponse is the vendor's refresh answer: rotated pair plus a
+// date-string expiresAt like the live API returns.
+func bindRefreshResponse(access, refresh string) map[string]any {
+	return map[string]any{
+		"accessToken":  access,
+		"refreshToken": refresh,
+		"expiresAt":    "2026-12-30 15:04:05",
+	}
+}
+
+func bindStoredToken(t *testing.T, state localState) storedToken {
+	t.Helper()
+	st, err := readTokenStore(state)
+	if err != nil {
+		t.Fatalf("read token store: %v", err)
+	}
+	return st
+}
+
+// A personal account: one user subject, empty member list — exactly one
+// binding refresh, carrying userId, with the refresh token as bearer, and the
+// rotated pair persisted with a normalized expiresAt.
+func TestPostLoginBindPersonalAccount(t *testing.T) {
+	state := bindFixtureState(t)
+	refreshes := bindFixtureManager(t,
+		`[{"userId":"CIDC-U-1","username":"YDY_a","customerId":"CIDC-A-1"}]`,
+		`[]`, bindRefreshResponse("bound-access", "bound-refresh"))
+
+	if err := postLoginBind(state, deviceInfo{DeviceID: "dev-1", Hostname: "h", Mac: "m", ClientVersion: clientVersion, Os: "linux"}); err != nil {
+		t.Fatalf("postLoginBind: %v", err)
+	}
+	if got := len(*refreshes); got != 1 {
+		t.Fatalf("got %d refresh calls, want 1 (personal account skips the enterprise round)", got)
+	}
+	call := (*refreshes)[0]
+	if call["bearer"] != "bare-refresh" {
+		t.Fatalf("refresh bearer = %v, want the stored refresh token", call["bearer"])
+	}
+	body := call["body"].(map[string]any)
+	if body["userId"] != "CIDC-U-1" {
+		t.Fatalf("refresh body userId = %v, want CIDC-U-1", body["userId"])
+	}
+	if body["deviceId"] != "dev-1" || body["hostname"] != "h" || body["mac"] != "m" {
+		t.Fatalf("refresh body lost the device fields: %v", body)
+	}
+	st := bindStoredToken(t, state)
+	if st.AccessToken != "bound-access" || st.RefreshToken != "bound-refresh" {
+		t.Fatalf("rotated pair not persisted: access=%q refresh=%q", st.AccessToken, st.RefreshToken)
+	}
+	if st.ExpiresAt == 0 || st.ExpiresAt < time.Now().Add(24*time.Hour).UnixMilli() {
+		t.Fatalf("expiresAt not normalized from the date string: %d", st.ExpiresAt)
+	}
+}
+
+// An enterprise account: member-subjects is non-empty, so a second refresh
+// carries the org fields next to userId.
+func TestPostLoginBindEnterpriseAccount(t *testing.T) {
+	state := bindFixtureState(t)
+	refreshes := bindFixtureManager(t,
+		`[{"userId":"CIDC-U-1","username":"YDY_a","customerId":"CIDC-A-1"}]`,
+		`[{"resId":"res-9","resName":"R","resUserId":"ru-9","memId":"mem-9","memName":"M","orgId":"org-9","orgName":"O"}]`,
+		bindRefreshResponse("bound-access", "bound-refresh"))
+
+	if err := postLoginBind(state, deviceInfo{DeviceID: "dev-1", Hostname: "h", Mac: "m", ClientVersion: clientVersion, Os: "linux"}); err != nil {
+		t.Fatalf("postLoginBind: %v", err)
+	}
+	if got := len(*refreshes); got != 2 {
+		t.Fatalf("got %d refresh calls, want 2 (userId round + org round)", got)
+	}
+	org := (*refreshes)[1]["body"].(map[string]any)
+	for _, field := range []string{"userId", "resId", "memId", "resUserId", "orgId"} {
+		if org[field] == nil || org[field] == "" {
+			t.Fatalf("org refresh body missing %s: %v", field, org)
+		}
+	}
+	if org["userId"] != "CIDC-U-1" || org["resId"] != "res-9" || org["memId"] != "mem-9" ||
+		org["resUserId"] != "ru-9" || org["orgId"] != "org-9" {
+		t.Fatalf("org refresh body fields wrong: %v", org)
+	}
+}
+
+// The bridge must not guess between accounts or enterprises: more than one
+// subject fails the bind with the choices listed.
+func TestPostLoginBindAmbiguityFailsWithoutGuessing(t *testing.T) {
+	cases := []struct {
+		name     string
+		users    string
+		members  string
+		contains []string
+	}{
+		{
+			name:     "two user accounts",
+			users:    `[{"userId":"CIDC-U-1","username":"YDY_a"},{"userId":"CIDC-U-2","username":"YDY_b"}]`,
+			members:  `[]`,
+			contains: []string{"YDY_a", "CIDC-U-2", "cannot choose"},
+		},
+		{
+			name:     "no user account",
+			users:    `[]`,
+			members:  `[]`,
+			contains: []string{"no user account"},
+		},
+		{
+			name:     "two enterprises",
+			users:    `[{"userId":"CIDC-U-1","username":"YDY_a"}]`,
+			members:  `[{"memId":"mem-9","orgId":"org-9","memName":"M","orgName":"O"},{"memId":"mem-8","orgId":"org-8","memName":"M2","orgName":"O2"}]`,
+			contains: []string{"enterprises", "mem-9", "mem-8", "cannot choose"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			state := bindFixtureState(t)
+			refreshes := bindFixtureManager(t, tc.users, tc.members, bindRefreshResponse("a", "r"))
+			err := postLoginBind(state, deviceInfo{DeviceID: "dev-1", Hostname: "h", Mac: "m", ClientVersion: clientVersion, Os: "linux"})
+			if err == nil {
+				t.Fatal("postLoginBind must fail on ambiguous subjects")
+			}
+			for _, want := range tc.contains {
+				if !strings.Contains(err.Error(), want) {
+					t.Fatalf("error %q does not mention %q", err, want)
+				}
+			}
+			// The userId round runs before the member list is read, so only
+			// user-account ambiguity stops before any refresh.
+			wantRefreshes := 1
+			if tc.name == "two user accounts" || tc.name == "no user account" {
+				wantRefreshes = 0
+			}
+			if got := len(*refreshes); got != wantRefreshes {
+				t.Fatalf("got %d refresh calls, want %d", got, wantRefreshes)
+			}
+		})
+	}
+}
+
+// The list endpoints may answer {"result":[...]} like the object endpoints do;
+// managerGetWithBearer must decode both.
+func TestManagerGetWithBearerDecodesListEnvelopes(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/flat", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `[{"userId":"u1"}]`)
+	})
+	mux.HandleFunc("/enveloped", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Authorization-Seen", "yes")
+		fmt.Fprint(w, `{"result":[{"userId":"u2"}]}`)
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	prev := managerBase
+	managerBase = server.URL
+	defer func() { managerBase = prev }()
+
+	var subjects []managerUserSubject
+	if err := managerGetWithBearer("/flat", "tok", &subjects); err != nil || len(subjects) != 1 || subjects[0].UserID != "u1" {
+		t.Fatalf("flat list: err=%v subjects=%v", err, subjects)
+	}
+	if err := managerGetWithBearer("/enveloped", "tok", &subjects); err != nil || len(subjects) != 1 || subjects[0].UserID != "u2" {
+		t.Fatalf("enveloped list: err=%v subjects=%v", err, subjects)
+	}
+}
+
+// The engine baseline default model (agent-os) 500s on the vendor gateway;
+// the bridge bootstraps engine.json with a working model, but never touches
+// an existing one.
+func TestEnsureEngineDefaultModel(t *testing.T) {
+	dir := t.TempDir()
+	state := localState{configPath: filepath.Join(dir, "engine.json")}
+
+	if err := ensureEngineDefaultModel(state); err != nil {
+		t.Fatalf("missing file bootstrap: %v", err)
+	}
+
+	write := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(state.configPath, []byte(content), 0o600); err != nil {
+			t.Fatalf("write engine.json: %v", err)
+		}
+	}
+
+	write(`{"small_model":"ecloud-desktop/glm-4.6v"}`)
+	if err := ensureEngineDefaultModel(state); err != nil {
+		t.Fatalf("bootstrap: %v", err)
+	}
+	raw, err := os.ReadFile(state.configPath)
+	if err != nil {
+		t.Fatalf("read engine.json: %v", err)
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatalf("parse engine.json: %v", err)
+	}
+	if cfg["model"] != engineDefaultModel {
+		t.Fatalf("model = %v, want %q", cfg["model"], engineDefaultModel)
+	}
+	if cfg["small_model"] != "ecloud-desktop/glm-4.6v" {
+		t.Fatalf("bootstrap must keep the rest of the config: %v", cfg)
+	}
+
+	write(`{"model":"ecloud-desktop/agent-os"}`)
+	if err := ensureEngineDefaultModel(state); err != nil {
+		t.Fatalf("existing model bootstrap: %v", err)
+	}
+	raw, _ = os.ReadFile(state.configPath)
+	var kept map[string]any
+	if json.Unmarshal(raw, &kept) != nil || kept["model"] != "ecloud-desktop/agent-os" {
+		t.Fatalf("existing model must be left alone, got %s", string(raw))
+	}
+}
+
+// A refresh without userId drops the vendor's identity binding, so
+// refreshIfNeeded must carry the stored account (or look it up) in the body.
+func TestRefreshIfNeededCarriesUserID(t *testing.T) {
+	state := bindFixtureState(t)
+	prev := managerBase
+	mux := http.NewServeMux()
+	refreshes := &[][]byte{}
+	var subjectsServed string
+	var refreshResp json.RawMessage
+	mux.HandleFunc("/user-subjects", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, subjectsServed)
+	})
+	mux.HandleFunc("/auth/refresh", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		*refreshes = append(*refreshes, mustJSON(body))
+		fmt.Fprint(w, refreshResp)
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	managerBase = server.URL
+	defer func() { managerBase = prev }()
+
+	bound := func() {
+		t.Helper()
+		st, err := readTokenStore(state)
+		if err != nil {
+			t.Fatalf("read store: %v", err)
+		}
+		st.ExpiresAt = time.Now().Add(time.Minute).UnixMilli() // inside the refresh window
+		if err := writeTokenStore(state, st); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+	}
+	refreshResp = mustJSON(map[string]any{
+		"accessToken": "fresh-access", "refreshToken": "fresh-refresh",
+		"expiresAt":   "2026-12-30 15:04:05",
+		"userSubject": map[string]any{"userId": "CIDC-U-9", "username": "u9"},
+	})
+
+	t.Run("stored userId rides along", func(t *testing.T) {
+		*refreshes = nil
+		st, _ := readTokenStore(state)
+		st.UserID = "CIDC-U-1"
+		if err := writeTokenStore(state, st); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+		bound()
+		refreshIfNeeded(state)
+		if len(*refreshes) != 1 {
+			t.Fatalf("expected one refresh, got %d", len(*refreshes))
+		}
+		var body map[string]any
+		json.Unmarshal((*refreshes)[0], &body)
+		if body["userId"] != "CIDC-U-1" {
+			t.Fatalf("refresh body lost the stored userId: %v", body)
+		}
+		updated, _ := readTokenStore(state)
+		if updated.AccessToken != "fresh-access" || updated.UserID != "CIDC-U-9" {
+			t.Fatalf("rotation not persisted with the response subject: %+v", updated)
+		}
+	})
+
+	t.Run("legacy store looks the account up", func(t *testing.T) {
+		*refreshes = nil
+		st, _ := readTokenStore(state)
+		st.AccessToken = "bare-access"
+		st.RefreshToken = "bare-refresh"
+		st.UserID = ""
+		if err := writeTokenStore(state, st); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+		bound()
+		subjectsServed = `[{"userId":"CIDC-U-1","username":"solo"}]`
+		refreshIfNeeded(state)
+		if len(*refreshes) != 1 {
+			t.Fatalf("expected one refresh, got %d", len(*refreshes))
+		}
+		var body map[string]any
+		json.Unmarshal((*refreshes)[0], &body)
+		if body["userId"] != "CIDC-U-1" {
+			t.Fatalf("lookup-fed refresh body: %v", body)
+		}
+		updated, _ := readTokenStore(state)
+		if updated.UserID != "CIDC-U-9" {
+			t.Fatalf("response subject not persisted: %+v", updated)
+		}
+	})
+
+	t.Run("dead access token renews then binds from the response", func(t *testing.T) {
+		*refreshes = nil
+		st, _ := readTokenStore(state)
+		st.UserID = ""
+		if err := writeTokenStore(state, st); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+		bound()
+		subjectsServed = `{"errorCode":"UNAUTHORIZED"}` // dead token: 401 body
+		refreshIfNeeded(state)
+		// renewal (no userId) + binding refresh carrying the subject the
+		// renewal response reported
+		if len(*refreshes) != 2 {
+			t.Fatalf("expected renewal + binding refresh, got %d", len(*refreshes))
+		}
+		var first, second map[string]any
+		json.Unmarshal((*refreshes)[0], &first)
+		json.Unmarshal((*refreshes)[1], &second)
+		if _, has := first["userId"]; has {
+			t.Fatalf("renewal must not invent a userId: %v", first)
+		}
+		if second["userId"] != "CIDC-U-9" {
+			t.Fatalf("binding refresh lost the response subject: %v", second)
+		}
+		updated, _ := readTokenStore(state)
+		if updated.UserID != "CIDC-U-9" {
+			t.Fatalf("bound account not persisted: %+v", updated)
+		}
+	})
+
+	t.Run("ambiguous account refreshes unbound", func(t *testing.T) {
+		*refreshes = nil
+		st, _ := readTokenStore(state)
+		st.UserID = ""
+		if err := writeTokenStore(state, st); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+		bound()
+		subjectsServed = `[{"userId":"CIDC-U-1"},{"userId":"CIDC-U-2"}]`
+		// renewal must not hand the account over either
+		refreshResp = json.RawMessage(`{"accessToken":"renewed-access","expiresAt":"2026-12-30 15:04:05"}`)
+		refreshIfNeeded(state)
+		if len(*refreshes) != 2 {
+			t.Fatalf("expected renewal + final refresh, got %d", len(*refreshes))
+		}
+		var last map[string]any
+		json.Unmarshal((*refreshes)[1], &last)
+		if _, has := last["userId"]; has {
+			t.Fatalf("must not guess an account: %v", last)
+		}
+	})
+}

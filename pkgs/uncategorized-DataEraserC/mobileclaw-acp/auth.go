@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -59,7 +60,11 @@ type storedToken struct {
 	RefreshToken string `json:"refreshToken,omitempty"`
 	ExpiresAt    int64  `json:"expiresAt,omitempty"` // epoch milliseconds
 	DeviceID     string `json:"deviceId"`
-	UpdatedAt    int64  `json:"updatedAt"`
+	// UserID is the bound account identity. Every /auth/refresh must carry
+	// it: the vendor drops the binding on a userId-less refresh and the
+	// token stops answering chat/completions (2026-11-30).
+	UserID    string `json:"userId,omitempty"`
+	UpdatedAt int64  `json:"updatedAt"`
 }
 
 func tokenSource(state localState) (string, string) {
@@ -210,7 +215,12 @@ func deviceBody(device deviceInfo, extra map[string]any) map[string]any {
 	return body
 }
 
-// storeLogin exchanges a login/refresh payload for the bridge token store.
+// storeLogin exchanges a login/refresh payload for the bridge token store and
+// runs the desktop's post-login identity binding: a bare login token answers
+// /user-subjects but every /desktop/v1/chat/completions call fails with 500
+// until the token was refreshed once with userId (renderer Je() flow, reversed
+// 2026-11-30 — the vendor reports the unbound token as a plain server error,
+// not 401).
 func storeLogin(state localState, device deviceInfo, loginResp map[string]any) error {
 	access, refresh, expires := unwrapLogin(loginResp)
 	if access == "" {
@@ -223,6 +233,11 @@ func storeLogin(state localState, device deviceInfo, loginResp map[string]any) e
 		DeviceID:     device.DeviceID,
 	}); err != nil {
 		return err
+	}
+	if err := postLoginBind(state, device); err != nil {
+		return fmt.Errorf("login stored in %s, but identity binding failed — chat/completions "+
+			"will fail until bound; run `mobileclaw-acp --logout` then `--login` to retry: %w",
+			state.tokenPath, err)
 	}
 	fmt.Println("Logged in. Token stored in", state.tokenPath)
 	return nil
@@ -700,27 +715,78 @@ func refreshIfNeeded(state localState) {
 	if err != nil {
 		return
 	}
-	var loginResp map[string]any
-	if err := managerPostWithBearer("/auth/refresh", st.RefreshToken, map[string]any{
-		"deviceId": device.DeviceID, "hostname": device.Hostname, "mac": device.Mac,
-		"clientVersion": device.ClientVersion, "os": device.Os,
-	}, &loginResp); err != nil {
+	// A refresh body without userId drops the identity binding the vendor
+	// gave the token (2026-11-30: every chat/completions call 500s on an
+	// unbound token, even a model that answered before). Carry the stored
+	// account along; when the store predates the field, resolve it first —
+	// a dead access token gets renewed once so /user-subjects can answer,
+	// and an ambiguous account stays unbound (no guessing).
+	if st.UserID == "" {
+		st.UserID = lookupSingleUserSubject(st.AccessToken)
+		if st.UserID == "" {
+			if renewed, err := swapToken(state, st, device, nil); err == nil {
+				st = renewed // may already carry userSubject.userId
+				if st.UserID == "" {
+					st.UserID = lookupSingleUserSubject(st.AccessToken)
+				}
+			}
+		}
+	}
+	var extra map[string]any
+	if st.UserID != "" {
+		extra = map[string]any{"userId": st.UserID}
+	}
+	if _, err := swapToken(state, st, device, extra); err != nil {
 		fmt.Fprintln(os.Stderr, "token refresh failed:", err)
-		return
+	}
+}
+
+// swapToken posts /auth/refresh (refresh token as bearer) with the device
+// fields plus extra identity fields, persists the rotated pair and returns
+// the updated store. This is the one place token rotation happens.
+func swapToken(state localState, st storedToken, device deviceInfo, extra map[string]any) (storedToken, error) {
+	var loginResp map[string]any
+	if err := managerPostWithBearer("/auth/refresh", st.RefreshToken, deviceBody(device, extra), &loginResp); err != nil {
+		return st, fmt.Errorf("identity refresh (%s): %w", strings.Join(sortedKeys(extra), ","), err)
 	}
 	access, refresh, expires := unwrapLogin(loginResp)
 	if access == "" {
-		fmt.Fprintln(os.Stderr, "token refresh response has no accessToken")
-		return
+		return st, errors.New("refresh response has no accessToken")
 	}
 	if refresh != "" {
 		st.RefreshToken = refresh
 	}
 	st.AccessToken = access
 	st.ExpiresAt = expires
-	if err := writeTokenStore(state, st); err != nil {
-		fmt.Fprintln(os.Stderr, "token store update failed:", err)
+	if subject := refreshUserSubject(loginResp); subject != "" {
+		st.UserID = subject
 	}
+	if err := writeTokenStore(state, st); err != nil {
+		return st, err
+	}
+	return st, nil
+}
+
+// lookupSingleUserSubject resolves the account behind a token; empty unless
+// /user-subjects answers with exactly one subject (multi-account stays
+// unresolved instead of guessing).
+func lookupSingleUserSubject(token string) string {
+	var subjects []managerUserSubject
+	if err := managerGetWithBearer("/user-subjects", token, &subjects); err != nil || len(subjects) != 1 {
+		return ""
+	}
+	return subjects[0].UserID
+}
+
+// refreshUserSubject pulls the account id out of a refresh response's
+// userSubject object, so the store keeps carrying it across rotations.
+func refreshUserSubject(loginResp map[string]any) string {
+	subject, _ := loginResp["userSubject"].(map[string]any)
+	if subject == nil {
+		return ""
+	}
+	id, _ := subject["userId"].(string)
+	return id
 }
 
 func managerPostWithBearer(path, token string, body any, out any) error {
@@ -743,6 +809,143 @@ func managerPostWithBearer(path, token string, body any, out any) error {
 		return fmt.Errorf("%s: %d %s", path, resp.StatusCode, strings.TrimSpace(string(data)))
 	}
 	return parseManagerResponse(data, out)
+}
+
+// managerGetWithBearer issues an authorized GET and decodes a flat or
+// {"result":[...]} list body. The object-only unwrap in parseManagerResponse
+// cannot see a list envelope, so the raw envelope value gets a second try.
+func managerGetWithBearer(path, token string, out any) error {
+	req, err := http.NewRequest(http.MethodGet, managerBase+path, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("%s: %d %s", path, resp.StatusCode, strings.TrimSpace(string(data)))
+	}
+	if json.Unmarshal(data, out) == nil {
+		return nil
+	}
+	var envelope struct {
+		Result json.RawMessage `json:"result"`
+	}
+	if json.Unmarshal(data, &envelope) == nil && len(envelope.Result) > 0 &&
+		string(envelope.Result) != "null" && json.Unmarshal(envelope.Result, out) == nil {
+		return nil
+	}
+	return fmt.Errorf("%s: cannot decode response %.200s", path, strings.TrimSpace(string(data)))
+}
+
+// --- post-login identity binding -------------------------------------------------
+
+// The renderer completes every login (Je() flow, index-CiVL1p2h.js, reversed
+// 2026-11-30) with two optional binding refreshes against the refresh token:
+// one carrying the chosen userId, and — only when /member-subjects is
+// non-empty — one carrying the chosen enterprise. Skipping them leaves a bare
+// token that passes /user-subjects but 500s on chat/completions. With more
+// than one account or enterprise the renderer asks; the bridge refuses to
+// guess and reports the choices instead.
+
+type managerUserSubject struct {
+	UserID     string `json:"userId"`
+	Username   string `json:"username"`
+	CustomerID string `json:"customerId"`
+}
+
+type managerMemberSubject struct {
+	ResID     string `json:"resId"`
+	ResName   string `json:"resName"`
+	ResUserID string `json:"resUserId"`
+	MemID     string `json:"memId"`
+	MemName   string `json:"memName"`
+	OrgID     string `json:"orgId"`
+	OrgName   string `json:"orgName"`
+}
+
+// postLoginBind runs the binding refreshes and persists each rotated token
+// pair. A personal account stops after the userId round (the renderer goes to
+// setWorkspace("personal") on an empty member list).
+func postLoginBind(state localState, device deviceInfo) error {
+	st, err := readTokenStore(state)
+	if err != nil || st.AccessToken == "" || st.RefreshToken == "" {
+		return errors.New("stored login has no token pair to bind")
+	}
+
+	var subjects []managerUserSubject
+	if err := managerGetWithBearer("/user-subjects", st.AccessToken, &subjects); err != nil {
+		return fmt.Errorf("list user subjects: %w", err)
+	}
+	if len(subjects) == 0 {
+		return errors.New("no user account answers /user-subjects for this login")
+	}
+	if len(subjects) > 1 {
+		choices := make([]string, 0, len(subjects))
+		for _, s := range subjects {
+			choices = append(choices, s.Username+" ("+s.UserID+")")
+		}
+		return fmt.Errorf("%d user accounts after login; cannot choose one: %s",
+			len(subjects), strings.Join(choices, ", "))
+	}
+	userID := subjects[0].UserID
+	// Remember the account before the first rotation write so the store
+	// carries it even on a personal account (single binding round).
+	st.UserID = userID
+	st, err = bindIdentity(state, st, device, map[string]any{"userId": userID})
+	if err != nil {
+		return err
+	}
+
+	var members []managerMemberSubject
+	if err := managerGetWithBearer("/member-subjects", st.AccessToken, &members); err != nil {
+		return fmt.Errorf("list member subjects: %w", err)
+	}
+	if len(members) == 0 {
+		return nil
+	}
+	if len(members) > 1 {
+		choices := make([]string, 0, len(members))
+		for _, m := range members {
+			choices = append(choices, m.MemName+"/"+m.OrgName+" (memId "+m.MemID+", orgId "+m.OrgID+")")
+		}
+		return fmt.Errorf("%d enterprises after login; cannot choose one: %s",
+			len(members), strings.Join(choices, ", "))
+	}
+	member := members[0]
+	st, err = bindIdentity(state, st, device, map[string]any{
+		"userId":    userID,
+		"resId":     member.ResID,
+		"memId":     member.MemID,
+		"resUserId": member.ResUserID,
+		"orgId":     member.OrgID,
+	})
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+// bindIdentity swaps the token pair for one carrying extra identity fields;
+// see swapToken, the single rotation implementation.
+func bindIdentity(state localState, st storedToken, device deviceInfo, extra map[string]any) (storedToken, error) {
+	return swapToken(state, st, device, extra)
+}
+
+func sortedKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // --- small file helpers ----------------------------------------------------------

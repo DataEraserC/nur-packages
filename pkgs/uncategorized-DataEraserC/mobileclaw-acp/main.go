@@ -315,6 +315,10 @@ func serveACP(state localState, resumeID string, args []string) error {
 		}
 	}
 
+	if err := ensureEngineDefaultModel(state); err != nil {
+		fmt.Fprintln(os.Stderr, "mobileclaw-acp: engine default model bootstrap failed:", err)
+	}
+
 	engine, err := startEngine(state)
 	if err != nil {
 		return err
@@ -420,6 +424,50 @@ func materializeEngineToken(state localState, token string) error {
 			entry["options"] = options
 		}
 		options["apiKey"] = token
+	}
+	encoded, err := json.MarshalIndent(config, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileSync0600(state.configPath, encoded)
+}
+
+// engineDefaultModel is the vendor model the bridge bootstraps engine.json
+// with. The engine's embedded baseline default ("ecloud-desktop/agent-os") is
+// an internal alias the vendor gateway answers with a bare 500 on every
+// chat/completions call; through a bound bridge token (2026-11-30, curl
+// against the live gateway) only glm-4.6v answers — glm-4.6, MiniMax-M2.1,
+// glm-5.3 and deepseek-v4.1-flash do not, they ride the account's aiProvider
+// entitlement which the desktop writes for its own engine.json, not ours.
+const engineDefaultModel = "ecloud-desktop/glm-4.6v"
+
+// ensureEngineDefaultModel bootstraps engine.json with a vendor-usable
+// default model. A fresh root gets a minimal config (the engine's own
+// first-run file would carry the broken baseline default); an existing value
+// always wins: the engine persists its own config here, and the
+// desktop-paired setup carries a working model already.
+func ensureEngineDefaultModel(state localState) error {
+	var config map[string]any
+	raw, err := readFileLimited(state.configPath, 16<<20)
+	switch {
+	case os.IsNotExist(err):
+		config = map[string]any{}
+	case err != nil:
+		return err
+	default:
+		if json.Unmarshal(raw, &config) != nil || config == nil {
+			return nil // not ours to repair
+		}
+	}
+	if v, _ := config["model"].(string); strings.TrimSpace(v) != "" {
+		return nil
+	}
+	config["model"] = engineDefaultModel
+	if _, ok := config["small_model"]; !ok {
+		config["small_model"] = engineDefaultModel
+	}
+	if _, ok := config["vision_model"]; !ok {
+		config["vision_model"] = engineDefaultModel
 	}
 	encoded, err := json.MarshalIndent(config, "", "  ")
 	if err != nil {
