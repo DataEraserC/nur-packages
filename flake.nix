@@ -52,23 +52,10 @@
     };
     # Its own flake builds both halves — the Rust library behind the C ABI and
     # the DSH host that installs it — so the recipe is not duplicated here.
-    bas-remote = {
-      url = "github:DataEraserC/bas-remote";
-      inputs.nixpkgs.follows = "nixpkgs";
-      inputs.deepseek-harness.follows = "deepseek-harness";
-    };
-    # Same shape as bas-remote: the repository is the library first
-    # (extractor-core protocol layer, extractor-abi C ABI, extractor-cli) and
-    # `hosts/dsh/` is the DSH half. Its flake builds both, so the recipe is not
-    # duplicated here.
-    content-extractor = {
-      url = "github:DataEraserC/content-extractor";
-      inputs.nixpkgs.follows = "nixpkgs";
-      # Same as bas-remote: without this the input drags in its own copy of the
-      # harness, so the bundle would be built against a different kernel than
-      # every other dsh package here (the old video-login input lacked it).
-      inputs.deepseek-harness.follows = "deepseek-harness";
-    };
+    # `bas-remote` and `content-extractor` used to be re-exported here; their
+    # packaging now lives in the project flakes themselves, and consumers pin
+    # those flakes directly (nix-config keeps deepseek-harness follows so the
+    # bundle kernel stays shared).
   };
   outputs =
     { self, flake-parts, ... }@inputs:
