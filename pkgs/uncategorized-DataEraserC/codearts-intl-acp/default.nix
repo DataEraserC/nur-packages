@@ -1,19 +1,19 @@
 {
-  lib,
   python3,
   codearts-intl,
 }:
 (codearts-intl.overrideAttrs (old: {
   pname = "codearts-intl-acp";
 
-  # The shared strip-acp-blacklist.py (kept next to codearts-acp) rewrites
-  # the launcher's QP command blacklist; the Bun SEA payload is plaintext
-  # and position-indexed, so the edit must be equal-length. It fails loudly
-  # when the literal changes upstream.
+  # The shared scripts (kept next to codearts-acp) rewrite the launcher's QP
+  # command blacklist and disable the acp subcommand's hard auth exit; the
+  # Bun SEA payload is plaintext and position-indexed, so both edits must be
+  # equal-length. Both fail loudly when the literal changes upstream.
   nativeBuildInputs = old.nativeBuildInputs ++ [ python3 ];
 
   postPatch = ''
     python3 ${../codearts-acp/strip-acp-blacklist.py} agentkernel
+    python3 ${../codearts-acp/patch-acp-auth-gate.py} agentkernel
   '';
 
   # The base install keeps the upstream binary name; the symlink gives the

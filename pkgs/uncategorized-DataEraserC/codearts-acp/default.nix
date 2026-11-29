@@ -1,18 +1,20 @@
 {
-  lib,
   python3,
   codearts,
 }:
 (codearts.overrideAttrs (old: {
   pname = "codearts-acp";
 
-  # strip-acp-blacklist.py rewrites the launcher's QP command blacklist (the
-  # Bun SEA payload is plaintext and position-indexed, so the edit must be
-  # equal-length) and fails loudly when the literal changes upstream.
+  # strip-acp-blacklist.py rewrites the launcher's QP command blacklist and
+  # patch-acp-auth-gate.py disables the acp subcommand's hard auth exit so
+  # the kernel restores credentials from auth.json (both rely on the Bun SEA
+  # payload being plaintext and position-indexed, so both edits must be
+  # equal-length, and both fail loudly when the literal changes upstream).
   nativeBuildInputs = old.nativeBuildInputs ++ [ python3 ];
 
   postPatch = ''
     python3 ${./strip-acp-blacklist.py} agentkernel
+    python3 ${./patch-acp-auth-gate.py} agentkernel
   '';
 
   # The base install keeps the upstream binary name; the symlink gives the
