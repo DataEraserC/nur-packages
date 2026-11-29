@@ -130,34 +130,7 @@ stdenv.mkDerivation {
     # The bundled binaries look for their resources at /usr/share/pgyvpn.
     # Every command wrapper changes into $out first, so a relative path keeps
     # the package free of any FHS sandbox without touching the host.
-    cat > $out/bin/pgy <<'EOF'
-    #!@bash@/bin/bash
-    set -euo pipefail
-    if [ "$#" -eq 0 ]; then
-      set -- --help
-    fi
-    case "$1" in
-      pgyvisitor|pgyvpn_svr|pgystarnet)
-        cmd="$1"
-        shift
-        exec "$(dirname "$(readlink -f "$0")")/$cmd" "$@"
-        ;;
-      -h|--help|help)
-        echo "用法: pgy <命令> [参数...]"
-        echo "命令:"
-        echo "  pgyvisitor    PgyVisitor 客户端"
-        echo "  pgyvpn_svr    PgyVPN 守护进程"
-        echo "  pgystarnet    星状网络工具"
-        exit 0
-        ;;
-      *)
-        echo "pgy: 未知命令 “$1”" >&2
-        echo "用法: pgy <命令> [参数...]" >&2
-        echo "可用命令: pgyvisitor pgyvpn_svr pgystarnet" >&2
-        exit 1
-        ;;
-    esac
-    EOF
+    install -Dm755 ${./pgy-launcher.sh} $out/bin/pgy
     substituteInPlace $out/bin/pgy --subst-var-by bash "${bash}"
     chmod +x $out/bin/pgy
     runHook postInstall
@@ -166,30 +139,10 @@ stdenv.mkDerivation {
   postFixup = ''
     runHook prePostFixup
 
-    # Replace a string inside an ELF binary in place. The replacement must not
-    # be longer than the original; the remaining bytes are NUL-padded.
+    # patch-string.pl rewrites a string inside a binary in place, NUL-padded
+    # to the original length; it fails loudly when the old string is missing.
     patchString() {
-      local file="$1" old="$2" new="$3"
-      perl -e '
-        my ($f, $old, $new) = @ARGV;
-        open my $in, "<:raw", $f or die "$f: $!";
-        local $/;
-        my $data = <$in>;
-        close $in;
-        die "$old does not fit into $f" if length($new) > length($old);
-        my $repl = $new . pack("x" . (length($old) - length($new)));
-        my $i = 0;
-        my $count = 0;
-        while (($i = index($data, $old, $i)) >= 0) {
-          substr($data, $i, length($old)) = $repl;
-          $i += length($old);
-          $count++;
-        }
-        die "$old not found in $f" if $count == 0;
-        open my $out, ">:raw", $f or die "$f: $!";
-        print $out $data;
-        close $out;
-      ' "$file" "$old" "$new"
+      perl ${./patch-string.pl} "$1" "$2" "$3"
     }
 
     patchString $out/libexec/pgy/pgyvisitor /usr/share/pgyvpn ./share/pgyvpn///

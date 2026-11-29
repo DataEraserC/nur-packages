@@ -6,25 +6,13 @@
 (codearts.overrideAttrs (old: {
   pname = "codearts-acp";
 
-  # The launcher's QP blacklist disables the `acp` subcommand; the Bun SEA
-  # payload is plaintext and position-indexed, so the edit must be
-  # equal-length: flip the trailing "acp" entry to "acq". A count of zero
-  # or two means upstream changed the launcher, so fail loudly instead of
-  # shipping a silently different binary.
+  # strip-acp-blacklist.py rewrites the launcher's QP command blacklist (the
+  # Bun SEA payload is plaintext and position-indexed, so the edit must be
+  # equal-length) and fails loudly when the literal changes upstream.
   nativeBuildInputs = old.nativeBuildInputs ++ [ python3 ];
 
   postPatch = ''
-    python3 - <<'PY'
-    import sys
-
-    old = b'["web","providers","provider","model","github","pr","extensions","plugin","db","acp"]'
-    new = b'["web","providers","provider","model","github","pr","extensions","plugin","db","acq"]'
-    data = open("agentkernel", "rb").read()
-    count = data.count(old)
-    if count != 1:
-        sys.exit("expected exactly one QP command blacklist literal, found %d" % count)
-    open("agentkernel", "wb").write(data.replace(old, new))
-    PY
+    python3 ${./strip-acp-blacklist.py} agentkernel
   '';
 
   # The base install keeps the upstream binary name; the symlink gives the
