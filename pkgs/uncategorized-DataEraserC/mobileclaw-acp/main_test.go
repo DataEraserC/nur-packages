@@ -485,7 +485,8 @@ func TestSyncAICTCModelsAddsAllGatewayModelsAndMarksFree(t *testing.T) {
 		t.Fatal(err)
 	}
 	var cfg struct {
-		Model    string `json:"model"`
+		Model    string   `json:"model"`
+		PkgTypes []string `json:"pkg_types"`
 		Provider map[string]struct {
 			Models map[string]any `json:"models"`
 		} `json:"provider"`
@@ -512,6 +513,9 @@ func TestSyncAICTCModelsAddsAllGatewayModelsAndMarksFree(t *testing.T) {
 	}
 	if cfg.Model != aictcProviderID+"/glm-5.3" {
 		t.Fatalf("default model = %q, want a gateway model", cfg.Model)
+	}
+	if len(cfg.PkgTypes) != 1 || cfg.PkgTypes[0] != "FREE" {
+		t.Fatalf("pkg_types = %v, want [FREE]", cfg.PkgTypes)
 	}
 }
 

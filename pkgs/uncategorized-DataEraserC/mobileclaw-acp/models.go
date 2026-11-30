@@ -61,6 +61,13 @@ func syncAICTCModels(state localState) {
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return
 	}
+	// The engine turns pkg_types into the `pkg-types` request header. Without
+	// it the gateway answers 500 for the paid/gateway models even though the
+	// token and model registration are valid. Mirror the paired desktop's
+	// workspace setting, falling back to the FREE plan.
+	if _, ok := cfg["pkg_types"]; !ok {
+		cfg["pkg_types"], _ = json.Marshal(desktopPkgTypes())
+	}
 	providers := map[string]json.RawMessage{}
 	if p, ok := cfg["provider"]; ok {
 		_ = json.Unmarshal(p, &providers)
@@ -150,6 +157,31 @@ func syncAICTCModels(state localState) {
 		return
 	}
 	_ = writeFileSync0600(state.configPath, out)
+}
+
+// desktopPkgTypes reads the active package list from the paired desktop's
+// workspace engine.json, which is where desktop persists the pkg-types header
+// value. Falls back to FREE when unavailable.
+func desktopPkgTypes() []string {
+	if desktopConfigPath == "" {
+		return []string{"FREE"}
+	}
+	matches, err := filepath.Glob(filepath.Join(filepath.Dir(desktopConfigPath), "workspaces", "*", "engine.json"))
+	if err == nil {
+		for _, path := range matches {
+			raw, err := readFileLimited(path, 16<<20)
+			if err != nil {
+				continue
+			}
+			var cfg struct {
+				PkgTypes []string `json:"pkg_types"`
+			}
+			if json.Unmarshal(raw, &cfg) == nil && len(cfg.PkgTypes) > 0 {
+				return cfg.PkgTypes
+			}
+		}
+	}
+	return []string{"FREE"}
 }
 
 // modelStore renders the engine's provider catalog as an ACP configOptions
