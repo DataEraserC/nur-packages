@@ -8,14 +8,29 @@
 # fails with
 #   error: opening file "/nix/store/<hash>-source": No such file or directory
 # which broke every `dsh-*` update. Evaluate the working tree instead, like
-# nix-update did before that copy was introduced; positions are still mapped
-# back to real files by `--arg sanitizePositions true`.
+# nix-update did before that copy was introduced.
+#
+# deepseek-harness' buildDshBundle wraps the bundle derivation and re-exports
+# `version` at the top level and `src` through passthru, so
+# `unsafeGetAttrPos` reports the position in the input's
+# lib/mk-dsh-bundle.nix rather than in this repository.
+# sanitizePositions then throws
+#   error: /nix/store/<input>-source/lib/mk-dsh-bundle.nix is not in /nix/store/<repo>-source
+# and every dsh-* update fails before any version check. When the real
+# attribute position is outside the flake, fall back to meta.position, which
+# points at the package's own default.nix.
 final: prev: {
   nix-update = prev.nix-update.overrideAttrs (old: {
     postPatch = (old.postPatch or "") + ''
       substituteInPlace nix_update/options.py --replace-fail \
         'return get_flake_store_path(self.import_path)' \
         'return None  # store copy of a dirty tree is deleted before use'
+      substituteInPlace nix_update/eval.nix --replace-fail \
+        '  raw_version_position = sanitizePosition (builtins.unsafeGetAttrPos "version" pkg);' \
+        '  raw_version_position = (let s = sanitizePosition (builtins.unsafeGetAttrPos "version" pkg); r = builtins.tryEval (builtins.deepSeq s.file s); in if r.success then r.value else sanitizePosition (positionFromMeta pkg));'
+      substituteInPlace nix_update/eval.nix --replace-fail \
+        '      sanitizePosition (builtins.unsafeGetAttrPos "src" pkg)' \
+        '      (let s = sanitizePosition (builtins.unsafeGetAttrPos "src" pkg); r = builtins.tryEval (builtins.deepSeq s.file s); in if r.success then r.value else sanitizePosition (positionFromMeta pkg))'
     '';
   });
 }
