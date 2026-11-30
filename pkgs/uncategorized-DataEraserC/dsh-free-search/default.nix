@@ -22,7 +22,7 @@ else
       owner = "DDDMUC";
       repo = "dsh-free-search";
       tag = "v${finalAttrs.version}";
-      hash = "sha256-5bFkv8J9S821ukAZ8umPDM74LsQ8Fb0lAHM+7ELaOOQ=";
+      hash = "sha256-jbWLwtO0lQzu+NXsZzu2h2+BeI6/V5Dz9R9s55XTwhQ=";
     };
 
     deployPackage = "dsh-free-search";
