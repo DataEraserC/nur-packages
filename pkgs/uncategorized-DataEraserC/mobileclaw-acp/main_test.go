@@ -469,9 +469,14 @@ func TestSessionNewCreatesEngineSessionAndOffersModels(t *testing.T) {
 	if opt["id"] != modelOptionID || opt["type"] != "select" {
 		t.Fatalf("model option shape wrong: %v", opt)
 	}
-	items, _ := opt["items"].([]any)
+	// ACP SessionConfigOption spells the select choices "options"; clients
+	// ignore an "items" field and would render an empty model picker.
+	items, _ := opt["options"].([]any)
 	if len(items) != 2 { // agent-os + glm-4.6
-		t.Fatalf("catalog items = %v, want 2", items)
+		t.Fatalf("catalog options = %v, want 2", items)
+	}
+	if _, ok := opt["items"]; ok {
+		t.Fatalf("config option must not carry legacy items field: %v", opt)
 	}
 	if opt["currentValue"] != bed.fe.defaultMdl {
 		t.Fatalf("currentValue = %v, want %s", opt["currentValue"], bed.fe.defaultMdl)

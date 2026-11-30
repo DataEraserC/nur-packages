@@ -120,16 +120,13 @@ func (m *modelStore) configOptions(sessionID, _ string) []map[string]any {
 	if _, ok := m.catalog[current]; !ok {
 		current = ""
 	}
-	option := map[string]any{
-		"id":    modelOptionID,
-		"name":  "Model",
-		"type":  "select",
-		"items": options,
-	}
-	if current != "" {
-		option["currentValue"] = current
-	}
-	return []map[string]any{option}
+	return []map[string]any{{
+		"id":           modelOptionID,
+		"name":         "Model",
+		"type":         "select",
+		"options":      options,
+		"currentValue": current,
+	}}
 }
 
 func (m *modelStore) selectModel(sessionID, value string) bool {
