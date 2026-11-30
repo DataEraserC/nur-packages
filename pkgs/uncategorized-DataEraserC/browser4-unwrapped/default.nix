@@ -2,6 +2,7 @@
   alsa-lib,
   autoPatchelfHook,
   cacert,
+  cmake,
   fetchFromGitHub,
   fetchurl,
   lib,
@@ -45,6 +46,9 @@ let
       libXi
       libXrender
       libXtst
+      # The bundled browser4-cli links libgcc_s.so.1; autoPatchelfHook only
+      # searches buildInputs, and glibc does not provide it.
+      stdenv.cc.cc.lib
     ];
 
     installPhase = ''
@@ -90,6 +94,14 @@ let
     cargoLock = {
       lockFile = ./Cargo.lock;
     };
+    # nixpkgs' cargo setup hook forces AWS_LC_SYS_USE_SYSTEM=1 for aws-lc-sys
+    # >= 0.42, but nixpkgs' aws-lc ships no share/rust/aws_lc_bindings.rs, which
+    # aws-lc-sys 0.46 requires on that path. Build from source instead (the
+    # same path nixpkgs uses for aws-lc-sys < 0.42), via cmake.
+    nativeBuildInputs = [ cmake ];
+    preBuild = ''
+      export AWS_LC_SYS_USE_SYSTEM=0
+    '';
     cargoTestFlags = [ "--bins" ];
 
     preCheck = ''

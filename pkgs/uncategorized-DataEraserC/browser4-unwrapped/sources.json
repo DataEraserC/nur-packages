@@ -1,14 +1,14 @@
 {
   "browser4": {
-    "hash": "sha256-I9cekc6S3nVot8+CEbJpul1SqwGMG6hp09wQGjxlDoY=",
-    "tag": "v4.13.27",
-    "url": "https://github.com/platonai/Browser4/archive/refs/tags/v4.13.27.tar.gz",
-    "version": "4.13.27"
+    "hash": "sha256-H62ZzjwD80zQZ8wtJnsslcS/5PICZFfVk8t1g8R+OQ0=",
+    "tag": "v4.16.13",
+    "url": "https://github.com/platonai/Browser4/archive/refs/tags/v4.16.13.tar.gz",
+    "version": "4.16.13"
   },
   "runtime": {
     "assetName": "browser4-bundle-runtime-linux-x64.tar.gz",
-    "hash": "sha256-0IdNeb6zieRZTIaOzKr9+Be0KuMy+oYXjhCGkeN8S7w=",
-    "url": "https://github.com/platonai/Browser4/releases/download/v4.13.27/browser4-bundle-runtime-linux-x64.tar.gz",
-    "version": "4.13.27"
+    "hash": "sha256-kSY2kleIFZsaaQWUZ8AlwPnbjz4ayDW3Je978qXWR08=",
+    "url": "https://github.com/platonai/Browser4/releases/download/v4.16.13/browser4-bundle-runtime-linux-x64.tar.gz",
+    "version": "4.16.13"
   }
 }
