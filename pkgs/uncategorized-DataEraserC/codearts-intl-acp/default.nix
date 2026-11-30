@@ -6,14 +6,16 @@
   pname = "codearts-intl-acp";
 
   # The shared scripts (kept next to codearts-acp) rewrite the launcher's QP
-  # command blacklist and disable the acp subcommand's hard auth exit; the
-  # Bun SEA payload is plaintext and position-indexed, so both edits must be
-  # equal-length. Both fail loudly when the literal changes upstream.
+  # command blacklist, disable the acp subcommand's hard auth exit, and keep
+  # ACP session/close from deleting the session; the Bun SEA payload is
+  # plaintext and position-indexed, so every edit must be equal-length and
+  # fails loudly when its literal changes upstream.
   nativeBuildInputs = old.nativeBuildInputs ++ [ python3 ];
 
   postPatch = ''
     python3 ${../codearts-acp/strip-acp-blacklist.py} agentkernel
     python3 ${../codearts-acp/patch-acp-auth-gate.py} agentkernel
+    python3 ${../codearts-acp/patch-close-preserve.py} agentkernel
   '';
 
   # The base install keeps the upstream binary name; the symlink gives the
