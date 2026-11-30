@@ -136,6 +136,32 @@ func (p *acpProxy) handleClientRequest(msg rpcMessage) {
 			p.fail(msg.ID, -32602, "invalid session/new params")
 			return
 		}
+		// Martty's --session-id only resumes its own durable JSONL sessions;
+		// an ACP session created by WebMux has no such file, so Martty opens
+		// the bridge with --acp --resume <id> and immediately sends
+		// session/new. Bind that new session to the requested engine session
+		// instead of creating a fresh one, so the terminal resumes the chat's
+		// history and context. A stale id falls back to a fresh session.
+		p.mu.Lock()
+		resumeID := p.resumeSession
+		p.mu.Unlock()
+		if resumeID != "" {
+			if err := p.replaySession(resumeID, params.Cwd); err != nil {
+				fmt.Fprintf(os.Stderr, "mobileclaw-acp: resume session %s failed: %v\n", resumeID, err)
+				p.mu.Lock()
+				p.resumeSession = ""
+				p.mu.Unlock()
+			} else {
+				p.mu.Lock()
+				p.resumeSession = ""
+				p.mu.Unlock()
+				p.answer(msg.ID, map[string]any{
+					"sessionId":     resumeID,
+					"configOptions": p.models.configOptions(resumeID, params.Cwd),
+				})
+				return
+			}
+		}
 		info, err := p.engine.createSession(params.Cwd)
 		if err != nil {
 			p.fail(msg.ID, -32000, fmt.Sprintf("engine session create failed: %v", err))
@@ -161,9 +187,11 @@ func (p *acpProxy) handleClientRequest(msg rpcMessage) {
 			return
 		}
 		st := p.session(params.SessionID, params.Cwd)
+		p.mu.Lock()
 		if p.resumeSession == params.SessionID {
 			p.resumeSession = ""
 		}
+		p.mu.Unlock()
 		p.answer(msg.ID, map[string]any{
 			"configOptions": p.models.configOptions(params.SessionID, params.Cwd),
 		})

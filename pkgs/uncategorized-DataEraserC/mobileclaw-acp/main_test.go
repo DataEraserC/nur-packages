@@ -209,6 +209,11 @@ func newFakeEngine(t *testing.T) *fakeEngine {
 			fe.abortB.add(string(body))
 			writeJSON(w, true)
 		case strings.HasSuffix(path, "/message") && r.Method == http.MethodGet:
+			sessionID := strings.TrimSuffix(path, "/message")
+			if !fe.hasSession(sessionID) {
+				http.NotFound(w, r)
+				return
+			}
 			writeJSON(w, fe.history)
 		default:
 			http.NotFound(w, r)
@@ -234,6 +239,13 @@ func (fe *fakeEngine) addSession(info SessionInfo) {
 	fe.lock.Lock()
 	defer fe.lock.Unlock()
 	fe.sessions[info.ID] = info
+}
+
+func (fe *fakeEngine) hasSession(id string) bool {
+	fe.lock.Lock()
+	defer fe.lock.Unlock()
+	_, ok := fe.sessions[id]
+	return ok
 }
 
 func (fe *fakeEngine) snapshotSessions() []SessionInfo {
@@ -466,6 +478,51 @@ func TestSessionNewCreatesEngineSessionAndOffersModels(t *testing.T) {
 	}
 }
 
+// TestSessionNewResumesRequestedSession covers WebMux's chat->terminal
+// switch: Martty opens the bridge with --acp --resume <ACP session id> and
+// immediately sends session/new because it has no durable JSONL for that id.
+// The bridge must bind the new session to the requested engine session.
+func TestSessionNewResumesRequestedSession(t *testing.T) {
+	bed := newTestBed(t)
+	first := bed.request("sn-1", "session/new", map[string]any{"cwd": "/work", "mcpServers": []any{}})
+	firstID, _ := first["result"].(map[string]any)["sessionId"].(string)
+	if firstID == "" {
+		t.Fatal("initial session/new returned no sessionId")
+	}
+	bed.proxy.mu.Lock()
+	bed.proxy.resumeSession = firstID
+	bed.proxy.mu.Unlock()
+	resumed := bed.request("sn-2", "session/new", map[string]any{"cwd": "/work", "mcpServers": []any{}})
+	got, _ := resumed["result"].(map[string]any)["sessionId"].(string)
+	if got != firstID {
+		t.Fatalf("resumed session/new returned %q, want %q", got, firstID)
+	}
+	bed.proxy.mu.Lock()
+	cleared := bed.proxy.resumeSession == ""
+	bed.proxy.mu.Unlock()
+	if !cleared {
+		t.Fatal("resume marker not cleared after binding")
+	}
+}
+
+func TestSessionNewFallsBackWhenResumeTargetMissing(t *testing.T) {
+	bed := newTestBed(t)
+	bed.proxy.mu.Lock()
+	bed.proxy.resumeSession = "ses_missing"
+	bed.proxy.mu.Unlock()
+	res := bed.request("sn-missing", "session/new", map[string]any{"cwd": "/work", "mcpServers": []any{}})
+	got, _ := res["result"].(map[string]any)["sessionId"].(string)
+	if got == "" || got == "ses_missing" {
+		t.Fatalf("missing resume target produced %q, want a fresh session", got)
+	}
+	bed.proxy.mu.Lock()
+	cleared := bed.proxy.resumeSession == ""
+	bed.proxy.mu.Unlock()
+	if !cleared {
+		t.Fatal("stale resume marker not cleared")
+	}
+}
+
 func TestPromptStreamsDeltasToolsAndStopsOnIdle(t *testing.T) {
 	bed := newTestBed(t)
 	ses := bed.request("sn-1", "session/new", map[string]any{"cwd": "/work"})
@@ -564,6 +621,7 @@ func TestPromptTextIsNotResentOnEveryPartUpdate(t *testing.T) {
 func TestSessionLoadReplaysHistory(t *testing.T) {
 	bed := newTestBed(t)
 	sesID := "ses_history"
+	bed.fe.addSession(SessionInfo{ID: sesID, Directory: "/work"})
 	bed.fe.history = []map[string]any{
 		{"info": map[string]any{"id": "msg_u", "role": "user", "sessionID": sesID},
 			"parts": []map[string]any{{"id": "p1", "type": "text", "text": "旧问题", "sessionID": sesID, "messageID": "msg_u"}}},

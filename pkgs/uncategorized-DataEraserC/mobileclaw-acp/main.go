@@ -262,6 +262,11 @@ func runTUI(state localState, resumeID string, args []string) error {
 	}
 	if resumeID != "" {
 		argv = append(argv, "--session-id", resumeID)
+		// Martty's --session-id resumes only its own durable JSONL sessions;
+		// a WebMux ACP session has no such file. Pass the id through to the
+		// agent as --acp --resume <id> so the bridge binds Martty's initial
+		// session/new to the engine session WebMux wants resumed.
+		argv = append(argv, "--agent-arg", "--resume", "--agent-arg", resumeID)
 	}
 	argv = append(argv, args...)
 
