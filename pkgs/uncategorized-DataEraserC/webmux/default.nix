@@ -16,13 +16,13 @@
   webmuxSource ? fetchFromGitHub {
     owner = "mzdluo123";
     repo = "webmux";
-    rev = "2e21538e6e12dd6d52ca3c696cb461276d44aef5";
-    hash = "sha256-Hmum0yAIiJXA2L1vdmN2PbtVp0woUEexVeLIUsqz0Sg=";
+    rev = "7d74c355bc0ae0461ee7ceb2f3f3d6dcd61d9bdd";
+    hash = "sha256-DsU02ev4xxoF/RXZOj8Lb+cJsp7WxzvZSHiJ0Vqyj2U=";
   },
 }:
 
 let
-  version = "0.19.1-unstable-2026-11-28";
+  version = "0.20.0-unstable-2026-11-30";
   src = webmuxSource;
 
   sourceUpdater = unstableGitUpdater {

@@ -11,11 +11,11 @@
 let
   github_url = "https://github.com/msojocs/wechat-web-devtools-linux";
   package_description = "Development tools for WeChat mini program projects";
-  version = "2.02.2609250-1";
+  version = "2.02.2609250-2";
 
   src = fetchurl {
     url = "https://github.com/msojocs/wechat-web-devtools-linux/releases/download/v${version}/WeChat_Dev_Tools_v${version}_x86_64_linux.tar.gz";
-    hash = "sha256-w8cvZXsMZtNE3mC/E1EUQ88dkMGoeVs94cjS2jR+nXo=";
+    hash = "sha256-Md//45SxzqT55h3YnRHVat67nBkZu8d3h30pRXUKyxw=";
   };
 in
 stdenv.mkDerivation rec {
