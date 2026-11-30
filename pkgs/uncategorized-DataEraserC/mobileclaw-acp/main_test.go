@@ -450,7 +450,7 @@ func TestInitializeDeclaresSessionListCapability(t *testing.T) {
 	}
 }
 
-func TestSyncAICTCModelsAddsFreeGatewayModels(t *testing.T) {
+func TestSyncAICTCModelsAddsAllGatewayModelsAndMarksFree(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/desktop/gate/model/modelList" {
 			http.NotFound(w, r)
@@ -494,13 +494,18 @@ func TestSyncAICTCModelsAddsFreeGatewayModels(t *testing.T) {
 		t.Fatal(err)
 	}
 	models := cfg.Provider[aictcProviderID].Models
-	for _, want := range []string{"glm-5.3", "glm-5.3-flash", "deepseek-v4.1-flash"} {
+	for _, want := range []string{"glm-5.3", "glm-5.3-flash", "deepseek-v4.1-flash", "minimax-m2.5"} {
 		if _, ok := models[want]; !ok {
 			t.Fatalf("CIDC models missing %q: %v", want, models)
 		}
 	}
-	if _, ok := models["minimax-m2.5"]; ok {
-		t.Fatalf("model outside the active package was added: %v", models)
+	free, _ := models["glm-5.3"].(map[string]any)
+	if free["name"] != "glm-5.3 (FREE)" {
+		t.Fatalf("FREE marker missing: %v", free)
+	}
+	paid, _ := models["minimax-m2.5"].(map[string]any)
+	if paid["name"] != "minimax-m2.5" {
+		t.Fatalf("non-FREE model was marked: %v", paid)
 	}
 	if _, ok := cfg.Provider["ecloud-desktop"]; !ok {
 		t.Fatal("existing provider was dropped")
@@ -553,8 +558,8 @@ func TestConfigOptionsFollowGatewayModelsWhenPresent(t *testing.T) {
 		"providers": []map[string]any{
 			{"id": "ecloud-desktop", "models": map[string]any{"glm-4.6": map[string]any{}}},
 			{"id": aictcProviderID, "models": map[string]any{
-				"glm-5.3":       map[string]any{},
-				"glm-5.3-flash": map[string]any{},
+				"glm-5.3":       map[string]any{"name": "glm-5.3 (FREE)"},
+				"glm-5.3-flash": map[string]any{"name": "glm-5.3-flash (FREE)"},
 			}},
 		},
 	}
@@ -565,9 +570,15 @@ func TestConfigOptionsFollowGatewayModelsWhenPresent(t *testing.T) {
 		t.Fatalf("gateway picker has %d options, want 2: %v", len(items), items)
 	}
 	for i, want := range []string{aictcProviderID + "/glm-5.3", aictcProviderID + "/glm-5.3-flash"} {
-		got, _ := items[i].(map[string]any)["value"].(string)
+		item, _ := items[i].(map[string]any)
+		got, _ := item["value"].(string)
 		if got != want {
 			t.Fatalf("option %d = %q, want %q", i, got, want)
+		}
+		name, _ := item["name"].(string)
+		wantName := aictcProviderID + " / " + strings.TrimPrefix(want, aictcProviderID+"/") + " (FREE)"
+		if name != wantName {
+			t.Fatalf("option %d name = %q, want %q", i, name, wantName)
 		}
 	}
 }

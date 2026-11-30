@@ -74,10 +74,9 @@ func syncAICTCModels(state localState) {
 	if gateway.Models == nil {
 		gateway.Models = map[string]any{}
 	}
-	allowed := enginePkgTypes(cfg)
 	added := 0
 	for _, model := range models {
-		if model.ModelName == "" || !availableFor(model.PkgTypes, allowed) {
+		if model.ModelName == "" {
 			continue
 		}
 		if _, exists := gateway.Models[model.ModelName]; exists {
@@ -87,8 +86,15 @@ func syncAICTCModels(state localState) {
 		if output <= 0 {
 			output = 32768
 		}
+		displayName := model.ModelName
+		for _, pkg := range model.PkgTypes {
+			if pkg == "FREE" {
+				displayName += " (FREE)"
+				break
+			}
+		}
 		gateway.Models[model.ModelName] = map[string]any{
-			"id": model.ModelName, "name": model.ModelName,
+			"id": model.ModelName, "name": displayName,
 			"release_date": "2024-01-01", "attachment": false,
 			"reasoning": false, "temperature": true, "tool_call": true,
 			"cost":   map[string]any{"input": 0, "output": 0},
@@ -139,33 +145,11 @@ func syncAICTCModels(state localState) {
 	if cfg["provider"], err = json.Marshal(providers); err != nil {
 		return
 	}
-	if _, ok := cfg["pkg_types"]; !ok {
-		cfg["pkg_types"], _ = json.Marshal(allowed)
-	}
 	out, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return
 	}
 	_ = writeFileSync0600(state.configPath, out)
-}
-
-func enginePkgTypes(cfg map[string]json.RawMessage) []string {
-	var types []string
-	if raw, ok := cfg["pkg_types"]; ok && json.Unmarshal(raw, &types) == nil && len(types) > 0 {
-		return types
-	}
-	return []string{"FREE"}
-}
-
-func availableFor(modelTypes, allowed []string) bool {
-	for _, modelType := range modelTypes {
-		for _, pkg := range allowed {
-			if modelType == pkg {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // modelStore renders the engine's provider catalog as an ACP configOptions
@@ -211,18 +195,27 @@ func (m *modelStore) load() {
 		if json.Unmarshal(data, &response) == nil {
 			gateway := map[string]string{}
 			for _, provider := range response.Providers {
-				for modelID := range provider.Models {
+				for modelID, raw := range provider.Models {
+					var info struct {
+						Name string `json:"name"`
+					}
+					_ = json.Unmarshal(raw, &info)
+					label := info.Name
+					if label == "" {
+						label = modelID
+					}
 					value := provider.ID + "/" + modelID
-					catalog[value] = provider.ID + " / " + modelID
+					name := provider.ID + " / " + label
+					catalog[value] = name
 					if provider.ID == aictcProviderID {
-						gateway[value] = provider.ID + " / " + modelID
+						gateway[value] = name
 					}
 				}
 			}
 			// Once the desktop gateway provider is configured, the picker
-			// follows the vendor's own model list (filtered to the active
-			// package by syncAICTCModels) instead of also offering engine
-			// defaults that the desktop UI marks unavailable.
+			// follows the vendor's own model list instead of the engine's
+			// default providers; syncAICTCModels marks FREE models in the
+			// name so the UI can show which ones are included in the plan.
 			if len(gateway) > 0 {
 				catalog = gateway
 			}
