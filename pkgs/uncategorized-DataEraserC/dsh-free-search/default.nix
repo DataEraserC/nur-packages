@@ -21,9 +21,7 @@ else
     src = fetchFromGitHub {
       owner = "DDDMUC";
       repo = "dsh-free-search";
-      # Pin the commit, not the mutable v0.9.89 tag: upstream republished
-      # that tag once and broke the source hash without changing the version.
-      rev = "abfcfdf9d8a63d2687b9945b7278c55f5de31e99";
+      tag = "v${finalAttrs.version}";
       hash = "sha256-jbWLwtO0lQzu+NXsZzu2h2+BeI6/V5Dz9R9s55XTwhQ=";
     };
 
