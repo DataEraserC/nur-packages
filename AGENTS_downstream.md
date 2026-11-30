@@ -5,6 +5,7 @@
 - **硬规则**：根 `AGENTS.md`「工作流程」要求的『修改包后更新经验教训』，在本 fork 一律写入本文件，禁止写入根 `AGENTS.md`
 - Fork 仓库管理、维护者列表、AI 参与记录等 Fork 特有规则见 [`pkgs/uncategorized-DataEraserC/_docs/AGENTS.md`](pkgs/uncategorized-DataEraserC/_docs/AGENTS.md) 中的「Fork 特有规则」章节；自有模块的规则在 [`modules/AGENTS.md`](modules/AGENTS.md)；单包经验在各包目录的 `AGENTS.md`
 - **更新 WebMux、`webmux-acp`、`codebuddy-acp` 或其 nix-config 接线时**，先读 [`webmux-codebuddy-acp-requirements.md`](pkgs/uncategorized-DataEraserC/_docs/webmux-codebuddy-acp-requirements.md)，按稳定需求 ID 逐项验证并在交付摘要记录结果；该文件是这些跨包/跨仓不变量的单一事实源
+- **ACP 桥的变体包**（如从 `xiaohuanxiong-acp` fork 的 `box-agent-acp`）必须有独立的 `stateDirectoryKey` / 状态目录和独立的 `*_ACP_*` 环境变量前缀；下游同名 Python runtime 包不要进 `environment.systemPackages`，只由 Go wrapper 通过 ldflags 绝对 store path 引用（2026-11-30：`box-agent` 与 `box-agent-acp` 同名冲突）
 
 ## 共享主树的 git 纪律（多会话）
 

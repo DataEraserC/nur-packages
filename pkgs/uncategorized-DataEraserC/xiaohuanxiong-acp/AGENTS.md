@@ -11,3 +11,5 @@ Raccoon Work 的 ACP 桥 + Martty 终端 UI。安装 `xiaohuanxiong-acp`，另�
 - **过滤内部进度事件**：box-agent 把 `llm-output-*` / `turn-usage-*` / `agent-activity-*` 发成 `tool_call(update)`（无 title/status/content，`rawOutput.type` 为 `llm_output` / `turn_usage` / `agent_activity_v1`）。代理在转发前丢弃，否则 WebMux 会给每个 id 建一张空工具卡并显示 Pending；真实工具（有 title 或有 status/content）原样通过。
 - **`vendorHash` 非 null**：唯一依赖是 `github.com/skip2/go-qrcode`。`versionCheckProgramArg = "--acp-proxy-version"` 是因为 `versionCheckHook` 要裸版本号，`--version` 输出带 `xiaohuanxiong-acp ` 前缀。
 - 验证：`go test ./...`；`initialize` 结果应含 `sessionCapabilities.list`；把 `XIAOHUANXIONG_ACP_REAL` 指向假脚本可离线验证 `session/list` 与 `session/new` → `session/load` 改写。
+
+- 另有本包的 headless fork `../box-agent-acp/`：面向开源 Box-Agent，带 `permission_mode` 选项；通用行为（登录、session/list、resume 改写、事件过滤）仍以本包为准。
