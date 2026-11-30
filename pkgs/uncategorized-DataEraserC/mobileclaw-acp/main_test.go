@@ -450,6 +450,66 @@ func TestInitializeDeclaresSessionListCapability(t *testing.T) {
 	}
 }
 
+func TestSyncAICTCModelsAddsFreeGatewayModels(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/desktop/gate/model/modelList" {
+			http.NotFound(w, r)
+			return
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer test-token" {
+			t.Errorf("Authorization = %q", got)
+		}
+		_ = json.NewEncoder(w).Encode([]map[string]any{
+			{"modelName": "glm-5.3", "pkgTypes": []string{"FREE"}, "maxOutputLength": 128},
+			{"modelName": "glm-5.3-flash", "pkgTypes": []string{"FREE"}},
+			{"modelName": "deepseek-v4.1-flash", "pkgTypes": []string{"FREE"}},
+			{"modelName": "minimax-m2.5", "pkgTypes": []string{"CODING_PLAN"}},
+		})
+	}))
+	defer srv.Close()
+	oldBase := managerBase
+	managerBase = srv.URL + "/desktop/manager"
+	t.Cleanup(func() { managerBase = oldBase })
+	t.Setenv("MOBILECLAW_ACP_TOKEN", "test-token")
+
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "engine.json")
+	if err := writeFileSync0600(configPath, []byte(`{"model":"ecloud-desktop/glm-4.6v","provider":{"ecloud-desktop":{"models":{}}}}`)); err != nil {
+		t.Fatal(err)
+	}
+	state := localState{configPath: configPath, tokenPath: filepath.Join(dir, "token.json")}
+	syncAICTCModels(state)
+
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Model    string `json:"model"`
+		Provider map[string]struct {
+			Models map[string]any `json:"models"`
+		} `json:"provider"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	models := cfg.Provider[aictcProviderID].Models
+	for _, want := range []string{"glm-5.3", "glm-5.3-flash", "deepseek-v4.1-flash"} {
+		if _, ok := models[want]; !ok {
+			t.Fatalf("CIDC models missing %q: %v", want, models)
+		}
+	}
+	if _, ok := models["minimax-m2.5"]; ok {
+		t.Fatalf("model outside the active package was added: %v", models)
+	}
+	if _, ok := cfg.Provider["ecloud-desktop"]; !ok {
+		t.Fatal("existing provider was dropped")
+	}
+	if cfg.Model != aictcProviderID+"/glm-5.3" {
+		t.Fatalf("default model = %q, want a gateway model", cfg.Model)
+	}
+}
+
 func TestSessionNewCreatesEngineSessionAndOffersModels(t *testing.T) {
 	bed := newTestBed(t)
 	result := bed.request("sn-1", "session/new", map[string]any{"cwd": "/work", "mcpServers": []any{}})
@@ -487,6 +547,31 @@ func TestSessionNewCreatesEngineSessionAndOffersModels(t *testing.T) {
 // switch: Martty opens the bridge with --acp --resume <ACP session id> and
 // immediately sends session/new because it has no durable JSONL for that id.
 // The bridge must bind the new session to the requested engine session.
+func TestConfigOptionsFollowGatewayModelsWhenPresent(t *testing.T) {
+	bed := newTestBed(t)
+	bed.fe.providers = map[string]any{
+		"providers": []map[string]any{
+			{"id": "ecloud-desktop", "models": map[string]any{"glm-4.6": map[string]any{}}},
+			{"id": aictcProviderID, "models": map[string]any{
+				"glm-5.3":       map[string]any{},
+				"glm-5.3-flash": map[string]any{},
+			}},
+		},
+	}
+	res := bed.request("gw-1", "session/new", map[string]any{"cwd": "/work", "mcpServers": []any{}})
+	opt, _ := res["result"].(map[string]any)["configOptions"].([]any)[0].(map[string]any)
+	items, _ := opt["options"].([]any)
+	if len(items) != 2 {
+		t.Fatalf("gateway picker has %d options, want 2: %v", len(items), items)
+	}
+	for i, want := range []string{aictcProviderID + "/glm-5.3", aictcProviderID + "/glm-5.3-flash"} {
+		got, _ := items[i].(map[string]any)["value"].(string)
+		if got != want {
+			t.Fatalf("option %d = %q, want %q", i, got, want)
+		}
+	}
+}
+
 func TestSessionNewResumesRequestedSession(t *testing.T) {
 	bed := newTestBed(t)
 	first := bed.request("sn-1", "session/new", map[string]any{"cwd": "/work", "mcpServers": []any{}})

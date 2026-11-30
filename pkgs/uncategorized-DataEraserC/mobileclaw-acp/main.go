@@ -293,6 +293,10 @@ func serveACP(state localState, resumeID string, args []string) error {
 		return fmt.Errorf("unexpected arguments after --acp: %s", strings.Join(args, " "))
 	}
 	refreshIfNeeded(state)
+	// Mirror the desktop's gateway model list into engine.json before the
+	// engine starts, so CIDC-RP-48 models are accepted and appear in the ACP
+	// model picker. Non-fatal when offline or logged out.
+	syncAICTCModels(state)
 
 	// Token plumbing: the desktop client's own login is read by the engine
 	// itself (DesktopConfig), so it needs no wiring. A bridge-owned token

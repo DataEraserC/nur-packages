@@ -2,12 +2,171 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 const modelOptionID = "model"
+
+// aictcProviderID is the vendor's synthetic provider for the gateway models
+// the desktop UI offers (glm-5.3, glm-5.3-flash, deepseek-v4.1-flash, ...).
+// The engine already knows the provider ID, but it only accepts a model once
+// the provider config lists it; otherwise chat/completions answers 500.
+const aictcProviderID = "CIDC-RP-48"
+
+// aictcModel is the subset of /desktop/gate/model/modelList needed to seed
+// the engine's synthetic gateway provider.
+type aictcModel struct {
+	ModelName       string   `json:"modelName"`
+	PkgTypes        []string `json:"pkgTypes"`
+	MaxOutputLength int      `json:"maxOutputLength"`
+}
+
+// syncAICTCModels mirrors the desktop's model-list sync into engine.json.
+// Failures are non-fatal: the bridge keeps the catalog the engine already
+// has, so an offline or expired vendor session still yields a usable picker.
+func syncAICTCModels(state localState) {
+	token, _ := tokenSource(state)
+	if token == "" || strings.HasPrefix(token, "expired:") {
+		return
+	}
+	url := strings.TrimSuffix(managerBase, "/manager") + "/gate/model/modelList"
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return
+	}
+	var models []aictcModel
+	if err := json.NewDecoder(resp.Body).Decode(&models); err != nil || len(models) == 0 {
+		return
+	}
+
+	raw, err := readFileLimited(state.configPath, 16<<20)
+	if err != nil {
+		return
+	}
+	var cfg map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return
+	}
+	providers := map[string]json.RawMessage{}
+	if p, ok := cfg["provider"]; ok {
+		_ = json.Unmarshal(p, &providers)
+	}
+	var gateway struct {
+		Models map[string]any `json:"models"`
+	}
+	if p, ok := providers[aictcProviderID]; ok {
+		_ = json.Unmarshal(p, &gateway)
+	}
+	if gateway.Models == nil {
+		gateway.Models = map[string]any{}
+	}
+	allowed := enginePkgTypes(cfg)
+	added := 0
+	for _, model := range models {
+		if model.ModelName == "" || !availableFor(model.PkgTypes, allowed) {
+			continue
+		}
+		if _, exists := gateway.Models[model.ModelName]; exists {
+			continue
+		}
+		output := model.MaxOutputLength
+		if output <= 0 {
+			output = 32768
+		}
+		gateway.Models[model.ModelName] = map[string]any{
+			"id": model.ModelName, "name": model.ModelName,
+			"release_date": "2024-01-01", "attachment": false,
+			"reasoning": false, "temperature": true, "tool_call": true,
+			"cost":   map[string]any{"input": 0, "output": 0},
+			"limit":  map[string]any{"context": 1024000, "output": output},
+			"status": "active", "options": map[string]any{},
+			"headers": map[string]any{}, "variants": map[string]any{},
+		}
+		added++
+	}
+	if added == 0 && len(gateway.Models) == 0 {
+		return
+	}
+	// Match the desktop: when the gateway catalog is available, use one of
+	// its models as the default so the ACP picker has a real current value.
+	if len(gateway.Models) > 0 {
+		var current struct {
+			Model string `json:"model"`
+		}
+		if raw, ok := cfg["model"]; ok {
+			_ = json.Unmarshal(raw, &current)
+		}
+		providerID, modelID, ok := splitModelID(current.Model)
+		selected := ok && providerID == aictcProviderID
+		if selected {
+			_, selected = gateway.Models[modelID]
+		}
+		if !selected {
+			names := make([]string, 0, len(gateway.Models))
+			for name := range gateway.Models {
+				names = append(names, name)
+			}
+			sort.Strings(names)
+			preferred := names[0]
+			for _, name := range names {
+				if name == "glm-5.3" {
+					preferred = name
+					break
+				}
+			}
+			cfg["model"], _ = json.Marshal(aictcProviderID + "/" + preferred)
+		}
+	}
+	encoded, err := json.Marshal(gateway)
+	if err != nil {
+		return
+	}
+	providers[aictcProviderID] = encoded
+	if cfg["provider"], err = json.Marshal(providers); err != nil {
+		return
+	}
+	if _, ok := cfg["pkg_types"]; !ok {
+		cfg["pkg_types"], _ = json.Marshal(allowed)
+	}
+	out, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return
+	}
+	_ = writeFileSync0600(state.configPath, out)
+}
+
+func enginePkgTypes(cfg map[string]json.RawMessage) []string {
+	var types []string
+	if raw, ok := cfg["pkg_types"]; ok && json.Unmarshal(raw, &types) == nil && len(types) > 0 {
+		return types
+	}
+	return []string{"FREE"}
+}
+
+func availableFor(modelTypes, allowed []string) bool {
+	for _, modelType := range modelTypes {
+		for _, pkg := range allowed {
+			if modelType == pkg {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // modelStore renders the engine's provider catalog as an ACP configOptions
 // entry and remembers the per-session model choice (persisted so a resumed
@@ -50,10 +209,22 @@ func (m *modelStore) load() {
 			} `json:"providers"`
 		}
 		if json.Unmarshal(data, &response) == nil {
+			gateway := map[string]string{}
 			for _, provider := range response.Providers {
 				for modelID := range provider.Models {
-					catalog[provider.ID+"/"+modelID] = provider.ID + " / " + modelID
+					value := provider.ID + "/" + modelID
+					catalog[value] = provider.ID + " / " + modelID
+					if provider.ID == aictcProviderID {
+						gateway[value] = provider.ID + " / " + modelID
+					}
 				}
+			}
+			// Once the desktop gateway provider is configured, the picker
+			// follows the vendor's own model list (filtered to the active
+			// package by syncAICTCModels) instead of also offering engine
+			// defaults that the desktop UI marks unavailable.
+			if len(gateway) > 0 {
+				catalog = gateway
 			}
 		}
 	}
@@ -113,6 +284,9 @@ func (m *modelStore) configOptions(sessionID, _ string) []map[string]any {
 	for value, name := range m.catalog {
 		options = append(options, map[string]any{"value": value, "name": name})
 	}
+	sort.Slice(options, func(i, j int) bool {
+		return options[i]["value"].(string) < options[j]["value"].(string)
+	})
 	current := m.selections[sessionID]
 	if current == "" {
 		current = m.defaultMdl
