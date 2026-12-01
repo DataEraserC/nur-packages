@@ -1,11 +1,11 @@
 {
-  "version": "1.1.101",
+  "version": "1.1.102",
   "x86_64-linux": {
-    "url": "https://static.qoder.com.cn/qoder-cli-cn/releases/1.1.101/qoderclicn-linux-x64.tar.gz",
-    "hash": "sha256-usHcR1NmgUHl1/LMXFsiS5Xo4o0Mg4tNGrn5LVBvBUA="
+    "url": "https://static.qoder.com.cn/qoder-cli-cn/releases/1.1.102/qoderclicn-linux-x64.tar.gz",
+    "hash": "sha256-j0sHQ0R8NW+PWyan1NsIHA3jC0edDfrRothHWClu4Js="
   },
   "aarch64-linux": {
-    "url": "https://static.qoder.com.cn/qoder-cli-cn/releases/1.1.101/qoderclicn-linux-arm64.tar.gz",
-    "hash": "sha256-/WxB6HZ5QxPaahfrWRlsVpVtA2W/Xc+XbHQbwCDeWZo="
+    "url": "https://static.qoder.com.cn/qoder-cli-cn/releases/1.1.102/qoderclicn-linux-arm64.tar.gz",
+    "hash": "sha256-h0LXS57v96In2jXimgphVQqt7wkU8XSVwKLvHUxJApQ="
   }
 }
