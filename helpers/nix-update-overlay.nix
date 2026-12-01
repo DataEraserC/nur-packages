@@ -31,6 +31,13 @@ final: prev: {
       substituteInPlace nix_update/eval.nix --replace-fail \
         '      sanitizePosition (builtins.unsafeGetAttrPos "src" pkg)' \
         '      (let s = sanitizePosition (builtins.unsafeGetAttrPos "src" pkg); r = builtins.tryEval (builtins.deepSeq s.file s); in if r.success then r.value else sanitizePosition (positionFromMeta pkg))'
+      # nix-update >= 1.17 expects Position.file/line/column, but
+      # positionFromMeta only builds file/line. Add the missing column so the
+      # meta.position fallback above returns a valid Position.
+      substituteInPlace nix_update/eval.nix --replace-fail \
+        '      line = builtins.fromJSON (builtins.elemAt parts 1);' \
+        '      line = builtins.fromJSON (builtins.elemAt parts 1);
+      column = 0;'
     '';
   });
 }
