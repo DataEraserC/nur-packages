@@ -421,9 +421,9 @@ Or, use variables from this repository in case I change them:
 |  | `workbuddy2api-panel` | [workbuddy2api-panel](https://github.com/xu20060420fan-cell/workbuddy2api-trae-qoder-minimax-panel) | 1.15.14-panel | Multi-provider OpenAI-compatible gateway with account pools, check-ins, and a management panel |
 |  | `xcursor-genshin-nahida` | [xcursor-genshin-nahida](https://aur.archlinux.org/packages/xcursor-genshin-nahida) | 0-unstable-2023-02-12 | Cursor theme featuring Nahida from Genshin Impact |
 | `x86_64-linux` | `xdma` | [xdma](https://github.com/Xilinx/dma_ip_drivers) | 0-unstable-2026-10-22 | Xilinx XDMA PCIe kernel module |
-|  | `xiaohuanxiong` | [xiaohuanxiong](https://xiaohuanxiong.com/) | 1.2.6 | SenseTime Raccoon Work AI office assistant desktop client |
-|  | `xiaohuanxiong-acp` | [xiaohuanxiong-acp](https://xiaohuanxiong.com/) | 1.2.6 | ACP bridge and terminal client for the Raccoon Work agent |
-|  | `xiaohuanxiong-box-agent` | [xiaohuanxiong-box-agent](https://xiaohuanxiong.com/) | 1.2.6 | Box-Agent runtime extracted from the Raccoon Work desktop client |
+|  | `xiaohuanxiong` | [xiaohuanxiong](https://xiaohuanxiong.com/) | 1.2.7 | SenseTime Raccoon Work AI office assistant desktop client |
+|  | `xiaohuanxiong-acp` | [xiaohuanxiong-acp](https://xiaohuanxiong.com/) | 1.2.7 | ACP bridge and terminal client for the Raccoon Work agent |
+|  | `xiaohuanxiong-box-agent` | [xiaohuanxiong-box-agent](https://xiaohuanxiong.com/) | 1.2.7 | Box-Agent runtime extracted from the Raccoon Work desktop client |
 |  | `xiaohuanxiong2api` | [xiaohuanxiong2api](https://github.com/haoxinyu1/xiaohuanxiong2api) | 0-unstable-2026-10-09 | OpenAI-compatible reverse proxy for the SenseTime Raccoon client with account pooling and admin panel |
 |  | `xstatic-asciinema-player` | [xstatic-asciinema-player](https://github.com/asciinema/asciinema-player) | 2.6.1.1 | Asciinema-player packaged for setuptools (easy_install) / pip |
 |  | `xstatic-font-awesome` | [xstatic-font-awesome](https://github.com/FortAwesome/Font-Awesome) | 6.2.1.2 | Font Awesome packaged for setuptools (easy_install) / pip |
@@ -1863,9 +1863,9 @@ Or, use variables from this repository in case I change them:
 |  | `uncategorized-DataEraserC.workbuddy-ai` | [workbuddy-ai](https://www.workbuddy.ai) | 5.11.6.44396970 | AI agent desktop application for everyday office work, international deployment |
 |  | `uncategorized-DataEraserC.workbuddy2api-panel` | [workbuddy2api-panel](https://github.com/xu20060420fan-cell/workbuddy2api-trae-qoder-minimax-panel) | 1.15.14-panel | Multi-provider OpenAI-compatible gateway with account pools, check-ins, and a management panel |
 |  | `uncategorized-DataEraserC.xcursor-genshin-nahida` | [xcursor-genshin-nahida](https://aur.archlinux.org/packages/xcursor-genshin-nahida) | 0-unstable-2023-02-12 | Cursor theme featuring Nahida from Genshin Impact |
-|  | `uncategorized-DataEraserC.xiaohuanxiong` | [xiaohuanxiong](https://xiaohuanxiong.com/) | 1.2.6 | SenseTime Raccoon Work AI office assistant desktop client |
-|  | `uncategorized-DataEraserC.xiaohuanxiong-acp` | [xiaohuanxiong-acp](https://xiaohuanxiong.com/) | 1.2.6 | ACP bridge and terminal client for the Raccoon Work agent |
-|  | `uncategorized-DataEraserC.xiaohuanxiong-box-agent` | [xiaohuanxiong-box-agent](https://xiaohuanxiong.com/) | 1.2.6 | Box-Agent runtime extracted from the Raccoon Work desktop client |
+|  | `uncategorized-DataEraserC.xiaohuanxiong` | [xiaohuanxiong](https://xiaohuanxiong.com/) | 1.2.7 | SenseTime Raccoon Work AI office assistant desktop client |
+|  | `uncategorized-DataEraserC.xiaohuanxiong-acp` | [xiaohuanxiong-acp](https://xiaohuanxiong.com/) | 1.2.7 | ACP bridge and terminal client for the Raccoon Work agent |
+|  | `uncategorized-DataEraserC.xiaohuanxiong-box-agent` | [xiaohuanxiong-box-agent](https://xiaohuanxiong.com/) | 1.2.7 | Box-Agent runtime extracted from the Raccoon Work desktop client |
 |  | `uncategorized-DataEraserC.xiaohuanxiong2api` | [xiaohuanxiong2api](https://github.com/haoxinyu1/xiaohuanxiong2api) | 0-unstable-2026-10-09 | OpenAI-compatible reverse proxy for the SenseTime Raccoon client with account pooling and admin panel |
 | `Broken` `x86_64-linux` | `uncategorized-DataEraserC.Adobe_Illustrator_CS6_appimage` | [Adobe_Illustrator_CS6](https://t.me/Linux_Appimages/1052) | CS6 | Adobe_Illustrator_CS6 |
 | `Broken` `x86_64-linux` | `uncategorized-DataEraserC.Adobe_Photoshop_CS6_appimage` | [Adobe_Photoshop_CS6](https://t.me/Linux_Appimages/1042) | CS6 | Adobe_Photoshop_CS6 |
