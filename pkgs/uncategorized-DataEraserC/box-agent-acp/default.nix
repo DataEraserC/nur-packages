@@ -2,6 +2,7 @@
   lib,
   buildGoModule,
   box-agent,
+  martty,
   versionCheckHook,
 }:
 buildGoModule (finalAttrs: {
@@ -20,6 +21,7 @@ buildGoModule (finalAttrs: {
     "-w"
     "-X main.version=${finalAttrs.version}"
     "-X main.defaultBoxAgent=${lib.getExe box-agent}"
+    "-X main.defaultMartty=${lib.getExe martty}"
   ];
 
   doCheck = true;
@@ -29,18 +31,24 @@ buildGoModule (finalAttrs: {
     runHook postCheck
   '';
 
+  postInstall = ''
+    ln -s box-agent-acp $out/bin/box-agent-acp-resume
+  '';
+
   nativeInstallCheckInputs = [ versionCheckHook ];
   doInstallCheck = true;
   versionCheckProgramArg = "--acp-proxy-version";
 
   postInstallCheck = ''
-    test "$(find $out/bin -mindepth 1 -maxdepth 1 -printf '%f\n' | sort)" = "box-agent-acp"
+    test "$(find $out/bin -mindepth 1 -maxdepth 1 -printf '%f\n' | sort)" = "$(printf '%s\n' box-agent-acp box-agent-acp-resume | sort)"
+    test -L $out/bin/box-agent-acp-resume
+    test "$(readlink $out/bin/box-agent-acp-resume)" = box-agent-acp
     test "$(od -An -tx1 -N4 $out/bin/box-agent-acp | tr -d ' \n')" = 7f454c46
-    test "$(env -u BOX_AGENT_ACP_REAL $out/bin/box-agent-acp --version)" = "box-agent-acp ${finalAttrs.version}"
+    test "$(env -u BOX_AGENT_ACP_REAL -u BOX_AGENT_ACP_MARTTY $out/bin/box-agent-acp --version)" = "box-agent-acp ${finalAttrs.version}"
   '';
 
   passthru = {
-    inherit box-agent;
+    inherit box-agent martty;
   };
 
   meta = {

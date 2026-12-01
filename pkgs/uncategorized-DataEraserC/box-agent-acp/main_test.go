@@ -92,6 +92,12 @@ func TestListSessions(t *testing.T) {
 	if len(all) != 3 {
 		t.Fatalf("len(all) = %d, want 3", len(all))
 	}
+	if cwd, ok := sessionCwd(acpSessionID("uuid-c")); !ok || cwd != "/work/two" {
+		t.Fatalf("sessionCwd = %q ok=%v", cwd, ok)
+	}
+	if _, ok := sessionCwd("acp-v1-missing"); ok {
+		t.Fatal("missing session resolved a cwd")
+	}
 	if all[0].SessionID != acpSessionID("uuid-b") || all[0].Title != "newer prompt" {
 		t.Fatalf("first = %+v", all[0])
 	}
@@ -311,7 +317,7 @@ func newCatalogServer(t *testing.T) *httptest.Server {
 			t.Errorf("authorization = %q", r.Header.Get("Authorization"))
 		}
 		_, _ = w.Write([]byte(`{"code":0,"data":{"categories":[{"type":"chat","models":[
-			{"model_name":"m1","name":"Model One","description":"first","params":{"context_window":123456,"max_output_tokens":7890}},
+			{"model_name":"m1","name":"Model One","description":"first","params":{"context_window":123456,"max_output_tokens":7890,"raccoon_thinking":{"managed":true,"supported":true,"can_disable":true,"display_levels":[{"value":"level_1","label":"Minimal"},{"value":"level_3","label":"Medium"},{"value":"level_5","label":"Max"}],"default_level":"off"}}},
 			{"model_name":"m2","name":"Model Two","params":{"context_window":2222}}
 		]}]}}`))
 	}))
@@ -336,11 +342,14 @@ func newTestModelStore(t *testing.T) *modelStore {
 func TestModelCatalogOptions(t *testing.T) {
 	store := newTestModelStore(t)
 	options := store.configOptions("s1")
-	if len(options) != 2 || options[0].ID != "model" || options[0].Type != "select" || options[1].ID != "permission_mode" {
+	if len(options) != 3 || options[0].ID != "model" || options[0].Type != "select" || options[1].ID != "permission_mode" || options[2].ID != "thought_level" {
 		t.Fatalf("options = %+v", options)
 	}
 	if len(options[1].Options) != 3 || options[1].CurrentValue != "default" {
 		t.Fatalf("permission modes = %+v", options[1])
+	}
+	if options[2].Category != "thought_level" || options[2].CurrentValue != "medium" || len(options[2].Options) != 5 {
+		t.Fatalf("thought fallback = %+v", options[2])
 	}
 	if options[0].CurrentValue != "m0" {
 		t.Fatalf("current = %q", options[0].CurrentValue)
@@ -366,9 +375,33 @@ func TestModelCatalogOptions(t *testing.T) {
 	} else if selection, _ := store.selected("s2"); selection.ContextWindow != 1000 || selection.MaxTokens != 100 {
 		t.Fatalf("defaults not applied: %+v", selection)
 	}
+	if options := store.configOptions("s1"); len(options[2].Options) != 4 || options[2].CurrentValue != "off" {
+		t.Fatalf("thinking capability not surfaced: %+v", options[2])
+	}
+	if !store.selectThoughtLevel("s1", "level_3") {
+		t.Fatal("level_3 rejected")
+	}
+	if store.selectThoughtLevel("s1", "level_2") {
+		t.Fatal("unsupported level accepted")
+	}
+	if meta := store.thoughtMeta("s1"); meta["raccoon_thinking_level"] != "level_3" {
+		t.Fatalf("thought meta = %+v", meta)
+	}
+	if store.profileRevision == "" || store.profileID == "" {
+		t.Fatal("model profile was not generated")
+	}
+	if _, err := os.Stat(filepath.Join(store.configDir, modelProfilesFileName)); err != nil {
+		t.Fatalf("model profile file: %v", err)
+	}
+	if binding := store.binding("s1"); binding["source"] != "profile" || binding["profileRevision"] != store.profileRevision {
+		t.Fatalf("binding = %+v", binding)
+	}
 	reloaded := newModelStore(store.configDir)
 	if selection, ok := reloaded.selected("s1"); !ok || selection.Model != "m1" {
 		t.Fatalf("selection not persisted: %+v ok=%v", selection, ok)
+	}
+	if level := reloaded.thoughtLevel("s1"); level != "level_3" {
+		t.Fatalf("thought level not persisted: %q", level)
 	}
 }
 
@@ -408,7 +441,7 @@ func TestProxyModelSelection(t *testing.T) {
 	if err := json.Unmarshal(patched, &parsed); err != nil {
 		t.Fatal(err)
 	}
-	if len(parsed.Result.ConfigOptions) != 2 || parsed.Result.ConfigOptions[0].CurrentValue != "m0" {
+	if len(parsed.Result.ConfigOptions) != 3 || parsed.Result.ConfigOptions[0].CurrentValue != "m0" {
 		t.Fatalf("session/new configOptions = %+v", parsed.Result.ConfigOptions)
 	}
 
@@ -437,10 +470,11 @@ func TestProxyModelSelection(t *testing.T) {
 		Params struct {
 			Meta struct {
 				Binding struct {
-					Source        string `json:"source"`
-					Model         string `json:"model"`
-					ContextWindow int    `json:"contextWindow"`
-					MaxTokens     int    `json:"maxTokens"`
+					Source          string `json:"source"`
+					Model           string `json:"model"`
+					ContextWindow   int    `json:"contextWindow"`
+					MaxTokens       int    `json:"maxTokens"`
+					ProfileRevision string `json:"profileRevision"`
 				} `json:"llm_binding"`
 			} `json:"_meta"`
 		} `json:"params"`
@@ -449,7 +483,7 @@ func TestProxyModelSelection(t *testing.T) {
 		t.Fatalf("prompt = %q", prompt)
 	}
 	binding := promptMsg.Params.Meta.Binding
-	if binding.Source != "builtin" || binding.Model != "m1" || binding.ContextWindow != 123456 || binding.MaxTokens != 7890 {
+	if binding.Source != "profile" || binding.ProfileRevision == "" || binding.Model != "m1" || binding.ContextWindow != 123456 || binding.MaxTokens != 7890 {
 		t.Fatalf("binding = %+v", binding)
 	}
 
@@ -529,7 +563,7 @@ func TestPermissionModeResumeOnChange(t *testing.T) {
 	if err := json.Unmarshal([]byte(out.String()), &response); err != nil {
 		t.Fatal(err)
 	}
-	if len(response.Result.ConfigOptions) != 2 || response.Result.ConfigOptions[1].CurrentValue != "full_access" {
+	if len(response.Result.ConfigOptions) != 3 || response.Result.ConfigOptions[1].CurrentValue != "full_access" {
 		t.Fatalf("options = %+v", response.Result.ConfigOptions)
 	}
 
@@ -557,7 +591,7 @@ func TestPermissionModeResumeOnChange(t *testing.T) {
 			ID string `json:"id"`
 		}{}
 		_ = json.Unmarshal(frame, &id)
-		if got := state.rewriteServer([]byte(`{"jsonrpc":"2.0","id":"`+id.ID+`","result":{}}` + "\n")); len(got) != 0 {
+		if got := state.rewriteServer([]byte(`{"jsonrpc":"2.0","id":"` + id.ID + `","result":{}}` + "\n")); len(got) != 0 {
 			t.Fatalf("synthetic response leaked: %q", got)
 		}
 	default:
@@ -578,5 +612,133 @@ func TestPermissionModeBusyIsNonFatal(t *testing.T) {
 	}
 	if mode := store.permissionMode("acp-v1-x"); mode != permissionModeUnrestricted {
 		t.Fatalf("mode = %q", mode)
+	}
+}
+
+func TestLoadResponseNormalizesSessionID(t *testing.T) {
+	store := newTestModelStore(t)
+	state := newProxyState(io.Discard, "", store)
+	state.interceptClient([]byte(`{"jsonrpc":"2.0","id":1,"method":"session/load","params":{"sessionId":"acp-v1-x","cwd":"/tmp","mcpServers":[]}}` + "\n"))
+	patched := state.rewriteServer([]byte(`{"jsonrpc":"2.0","id":1,"result":{"_meta":{}}}` + "\n"))
+	var parsed struct {
+		Result struct {
+			SessionID     string `json:"sessionId"`
+			ConfigOptions []struct {
+				ID string `json:"id"`
+			} `json:"configOptions"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(patched, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Result.SessionID != "acp-v1-x" {
+		t.Fatalf("sessionId = %q", parsed.Result.SessionID)
+	}
+	if len(parsed.Result.ConfigOptions) != 3 {
+		t.Fatalf("configOptions = %+v", parsed.Result.ConfigOptions)
+	}
+	if ctx := state.sessionCtx["acp-v1-x"]; ctx.Cwd != "/tmp" {
+		t.Fatalf("session context = %+v", ctx)
+	}
+}
+
+func TestResumeRewriteKeepsSessionContext(t *testing.T) {
+	store := newTestModelStore(t)
+	state := newProxyState(io.Discard, "acp-v1-x", store)
+	rewritten := state.interceptClient([]byte(`{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"/tmp","mcpServers":[]}}` + "\n"))
+	var request struct {
+		Method string `json:"method"`
+		Params struct {
+			SessionID string `json:"sessionId"`
+			Cwd       string `json:"cwd"`
+		} `json:"params"`
+	}
+	if err := json.Unmarshal(rewritten, &request); err != nil {
+		t.Fatal(err)
+	}
+	if request.Method != "session/load" || request.Params.SessionID != "acp-v1-x" || request.Params.Cwd != "/tmp" {
+		t.Fatalf("rewritten request = %+v", request)
+	}
+	patched := state.rewriteServer([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}` + "\n"))
+	var parsed struct {
+		Result struct {
+			SessionID     string `json:"sessionId"`
+			ConfigOptions []struct {
+				ID string `json:"id"`
+			} `json:"configOptions"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(patched, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Result.SessionID != "acp-v1-x" || len(parsed.Result.ConfigOptions) != 3 {
+		t.Fatalf("load result = %+v", parsed.Result)
+	}
+	if ctx := state.sessionCtx["acp-v1-x"]; ctx.Cwd != "/tmp" {
+		t.Fatalf("session context = %+v", ctx)
+	}
+}
+
+func TestThoughtLevelInjectedAndResumable(t *testing.T) {
+	store := newTestModelStore(t)
+	if _, ok := store.selectModel("acp-v1-x", "m1"); !ok {
+		t.Fatal("model selection failed")
+	}
+	var out strings.Builder
+	state := newProxyState(&out, "", store)
+	state.sessionCtx["acp-v1-x"] = sessionContext{Cwd: "/tmp", MCPServers: json.RawMessage(`[]`)}
+	line := []byte(`{"jsonrpc":"2.0","id":1,"method":"session/set_config_option","params":{"sessionId":"acp-v1-x","configId":"thought_level","value":"level_3"}}` + "\n")
+	if answer := state.interceptClient(line); answer != nil {
+		t.Fatalf("set_config_option was forwarded: %q", answer)
+	}
+	select {
+	case frame := <-state.toVendor:
+		var resume struct {
+			Method string `json:"method"`
+			Params struct {
+				Meta map[string]any `json:"_meta"`
+			} `json:"params"`
+		}
+		if err := json.Unmarshal(frame, &resume); err != nil {
+			t.Fatal(err)
+		}
+		if resume.Method != "session/resume" || resume.Params.Meta["raccoon_thinking_level"] != "level_3" {
+			t.Fatalf("resume = %+v", resume)
+		}
+		if _, ok := resume.Params.Meta["reasoning_effort"]; ok {
+			t.Fatalf("mutually exclusive effort injected: %+v", resume.Params.Meta)
+		}
+	default:
+		t.Fatal("no synthetic session/resume emitted")
+	}
+
+	load := state.interceptClient([]byte(`{"jsonrpc":"2.0","id":2,"method":"session/load","params":{"sessionId":"acp-v1-x","cwd":"/tmp"}}` + "\n"))
+	var msg struct {
+		Params struct {
+			Meta map[string]any `json:"_meta"`
+		} `json:"params"`
+	}
+	if err := json.Unmarshal(load, &msg); err != nil {
+		t.Fatal(err)
+	}
+	if msg.Params.Meta["raccoon_thinking_level"] != "level_3" {
+		t.Fatalf("session/load meta = %+v", msg.Params.Meta)
+	}
+
+	// A client-supplied effort wins; the bridge must not add the other key.
+	explicit := state.interceptClient([]byte(`{"jsonrpc":"2.0","id":3,"method":"session/load","params":{"sessionId":"acp-v1-x","cwd":"/tmp","_meta":{"reasoning_effort":"high"}}}` + "\n"))
+	var explicitMsg struct {
+		Params struct {
+			Meta map[string]any `json:"_meta"`
+		} `json:"params"`
+	}
+	if err := json.Unmarshal(explicit, &explicitMsg); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := explicitMsg.Params.Meta["raccoon_thinking_level"]; ok {
+		t.Fatalf("both effort keys injected: %+v", explicitMsg.Params.Meta)
+	}
+	if explicitMsg.Params.Meta["reasoning_effort"] != "high" {
+		t.Fatalf("client effort lost: %+v", explicitMsg.Params.Meta)
 	}
 }

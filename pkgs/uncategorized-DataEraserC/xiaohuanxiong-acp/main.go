@@ -236,6 +236,16 @@ func runTUI(state localState, resumeID string, args []string) error {
 	if err != nil {
 		return err
 	}
+	if resumeID != "" {
+		_ = os.Setenv("BOX_AGENT_HOME", state.agentHome)
+		if cwd, ok := sessionCwd(resumeID); ok {
+			if info, err := os.Stat(cwd); err == nil && info.IsDir() {
+				if err := os.Chdir(cwd); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	argv := []string{
 		martty,
 		"--agent", self,

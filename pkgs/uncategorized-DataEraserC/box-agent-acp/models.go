@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,30 +24,49 @@ import (
 // login token from auth.json.
 
 const (
-	catalogPath           = "/api/web/llm/v2/model_catalog"
-	catalogFreshFor       = time.Hour
-	catalogRetryAfter     = time.Minute
-	catalogFetchTimeout   = 4 * time.Second
-	modelOptionID         = "model"
-	permissionModeOptionID = "permission_mode"
-	permissionModeDefault  = "default"
+	catalogPath                = "/api/web/llm/v2/model_catalog"
+	catalogFreshFor            = time.Hour
+	catalogRetryAfter          = time.Minute
+	catalogFetchTimeout        = 4 * time.Second
+	modelOptionID              = "model"
+	permissionModeOptionID     = "permission_mode"
+	thoughtLevelOptionID       = "thought_level"
+	permissionModeDefault      = "default"
 	permissionModeUnrestricted = "unrestricted_filesystem"
-	permissionModeFull    = "full_access"
-	maxCatalogModels      = 100
-	maxSelectionEntries   = 200
-	catalogCacheFileName  = "model-catalog-cache.json"
-	selectionFileName     = "model-selection.json"
-	permissionModeFileName = "permission-mode.json"
-	defaultContextWindow  = 1_000_000
-	defaultMaxOutputToken = 100_000
+	permissionModeFull         = "full_access"
+	maxCatalogModels           = 100
+	maxSelectionEntries        = 200
+	catalogCacheFileName       = "model-catalog-cache.json"
+	selectionFileName          = "model-selection.json"
+	permissionModeFileName     = "permission-mode.json"
+	thoughtLevelFileName       = "thought-level.json"
+	modelProfilesFileName      = "model-profiles.json"
+	defaultContextWindow       = 1_000_000
+	defaultMaxOutputToken      = 100_000
 )
 
+type thinkingDisplayLevel struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+}
+
+// thinkingCapability is the hosted catalog metadata that lets Box-Agent accept
+// _meta.raccoon_thinking_level for a model.
+type thinkingCapability struct {
+	Managed       bool                   `json:"managed"`
+	Supported     bool                   `json:"supported"`
+	CanDisable    bool                   `json:"can_disable"`
+	DisplayLevels []thinkingDisplayLevel `json:"display_levels"`
+	DefaultLevel  string                 `json:"default_level"`
+}
+
 type catalogModel struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	Description   string `json:"description,omitempty"`
-	ContextWindow int    `json:"contextWindow,omitempty"`
-	MaxTokens     int    `json:"maxTokens,omitempty"`
+	ID            string              `json:"id"`
+	Name          string              `json:"name"`
+	Description   string              `json:"description,omitempty"`
+	ContextWindow int                 `json:"contextWindow,omitempty"`
+	MaxTokens     int                 `json:"maxTokens,omitempty"`
+	Thinking      *thinkingCapability `json:"thinking,omitempty"`
 }
 
 type catalogCache struct {
@@ -70,11 +91,15 @@ type modelStore struct {
 	contextWindow   int
 	maxOutputTokens int
 
-	catalog        []catalogModel
-	catalogAt      time.Time
-	lastTry        time.Time
-	selection      map[string]modelSelection
+	catalog         []catalogModel
+	catalogAt       time.Time
+	lastTry         time.Time
+	selection       map[string]modelSelection
 	permissionModes map[string]string
+	thoughtLevels   map[string]string
+
+	profileID       string
+	profileRevision string
 }
 
 func newModelStore(configDir string) *modelStore {
@@ -87,10 +112,12 @@ func newModelStore(configDir string) *modelStore {
 		maxOutputTokens: configInt(configDir, "max_output_tokens", defaultMaxOutputToken),
 		selection:       map[string]modelSelection{},
 		permissionModes: map[string]string{},
+		thoughtLevels:   map[string]string{},
 	}
 	store.loadCache()
 	store.loadSelection()
 	store.loadPermissionModes()
+	store.loadThoughtLevels()
 	return store
 }
 
@@ -146,6 +173,7 @@ func (s *modelStore) loadCache() {
 	}
 	s.catalog = cache.Models
 	s.catalogAt = time.Unix(cache.FetchedAt, 0)
+	s.ensureProfileLocked()
 }
 
 func (s *modelStore) loadSelection() {
@@ -242,6 +270,242 @@ func (s *modelStore) selectPermissionMode(sessionID, mode string) bool {
 	return true
 }
 
+func (s *modelStore) loadThoughtLevels() {
+	raw, err := os.ReadFile(filepath.Join(s.configDir, thoughtLevelFileName))
+	if err != nil {
+		return
+	}
+	var levels map[string]string
+	if json.Unmarshal(raw, &levels) != nil {
+		return
+	}
+	for id, value := range levels {
+		if id != "" && value != "" {
+			s.thoughtLevels[id] = value
+		}
+	}
+}
+
+func (s *modelStore) saveThoughtLevelsLocked() {
+	if len(s.thoughtLevels) > maxSelectionEntries {
+		for id := range s.thoughtLevels {
+			delete(s.thoughtLevels, id)
+			if len(s.thoughtLevels) <= maxSelectionEntries/2 {
+				break
+			}
+		}
+	}
+	encoded, err := json.MarshalIndent(s.thoughtLevels, "", "  ")
+	if err != nil {
+		return
+	}
+	atomicWrite(filepath.Join(s.configDir, thoughtLevelFileName), append(encoded, '\n'))
+}
+
+var effortLevels = []string{"fast", "medium", "high", "xhigh", "max"}
+
+func validEffortLevel(value string) bool {
+	for _, level := range effortLevels {
+		if value == level {
+			return true
+		}
+	}
+	return false
+}
+
+// thinkingForModelLocked returns the hosted capability for a model, if any.
+// The caller must hold s.mu.
+func (s *modelStore) thinkingForModelLocked(model string) *thinkingCapability {
+	for _, candidate := range s.catalog {
+		if candidate.ID == model {
+			return candidate.Thinking
+		}
+	}
+	return nil
+}
+
+func validThinkingValue(capability *thinkingCapability, value string) bool {
+	if capability == nil {
+		return validEffortLevel(value)
+	}
+	if value == "off" {
+		return capability.CanDisable
+	}
+	for _, level := range capability.DisplayLevels {
+		if level.Value == value {
+			return true
+		}
+	}
+	return false
+}
+
+func defaultThinkingValue(capability *thinkingCapability) string {
+	if capability == nil {
+		return "medium"
+	}
+	if validThinkingValue(capability, capability.DefaultLevel) {
+		return capability.DefaultLevel
+	}
+	if capability.CanDisable {
+		return "off"
+	}
+	if len(capability.DisplayLevels) > 0 {
+		return capability.DisplayLevels[0].Value
+	}
+	return ""
+}
+
+// thoughtLevel returns the stored level, or the model's catalog default.
+func (s *modelStore) thoughtLevel(sessionID string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if value := s.thoughtLevels[sessionID]; value != "" {
+		return value
+	}
+	model := s.defaultModel
+	if selection, ok := s.selection[sessionID]; ok && selection.Model != "" {
+		model = selection.Model
+	}
+	return defaultThinkingValue(s.thinkingForModelLocked(model))
+}
+
+func (s *modelStore) selectThoughtLevel(sessionID, value string) bool {
+	models := s.models()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	model := s.defaultModel
+	if selection, ok := s.selection[sessionID]; ok && selection.Model != "" {
+		model = selection.Model
+	}
+	var capability *thinkingCapability
+	for _, candidate := range models {
+		if candidate.ID == model {
+			capability = candidate.Thinking
+			break
+		}
+	}
+	if !validThinkingValue(capability, value) {
+		return false
+	}
+	s.thoughtLevels[sessionID] = value
+	s.saveThoughtLevelsLocked()
+	return true
+}
+
+// thoughtMeta is the _meta fragment for the session's reasoning choice. It
+// never emits both raccoon_thinking_level and reasoning_effort because the
+// runtime rejects that combination.
+func (s *modelStore) thoughtMeta(sessionID string) map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	level := s.thoughtLevels[sessionID]
+	if level == "" {
+		return nil
+	}
+	model := s.defaultModel
+	if selection, ok := s.selection[sessionID]; ok && selection.Model != "" {
+		model = selection.Model
+	}
+	capability := s.thinkingForModelLocked(model)
+	if capability != nil && s.profileRevision != "" {
+		if level == "off" && !capability.CanDisable {
+			return nil
+		}
+		return map[string]any{"raccoon_thinking_level": level}
+	}
+	return map[string]any{"reasoning_effort": effortForLevel(level)}
+}
+
+func effortForLevel(level string) string {
+	switch level {
+	case "level_1", "level_2":
+		return "fast"
+	case "level_3":
+		return "medium"
+	case "level_4":
+		return "high"
+	case "level_5":
+		return "max"
+	}
+	if validEffortLevel(level) {
+		return level
+	}
+	return "medium"
+}
+
+// ensureProfileLocked freezes the catalog's thinking capabilities into the
+// model-profile registry Box-Agent reads. Without this the runtime rejects
+// raccoon_thinking_level ("requires a hosted catalog capability").
+func (s *modelStore) ensureProfileLocked() {
+	capabilities := map[string]thinkingCapability{}
+	for _, model := range s.catalog {
+		if model.Thinking != nil && model.Thinking.Managed && model.Thinking.Supported {
+			capabilities[model.ID] = *model.Thinking
+		}
+	}
+	authFile := filepath.Join(s.configDir, "auth.json")
+	apiBase := strings.TrimRight(configString(s.configDir, "api_base"), "/")
+	if apiBase == "" {
+		apiBase = strings.TrimRight(s.origin, "/") + "/api/web/llm/v2"
+	}
+	if len(capabilities) == 0 {
+		s.profileID, s.profileRevision = "", ""
+		return
+	}
+	if _, err := os.Stat(authFile); err != nil {
+		s.profileID, s.profileRevision = "", ""
+		return
+	}
+	canonical := map[string]any{
+		"provider":              "openai",
+		"apiBase":               apiBase,
+		"authFile":              authFile,
+		"defaultModel":          s.defaultModel,
+		"contextWindow":         s.contextWindow,
+		"maxTokens":             s.maxOutputTokens,
+		"timeout":               1200,
+		"raccoonThinkingModels": capabilities,
+	}
+	raw, err := json.Marshal(canonical)
+	if err != nil {
+		s.profileID, s.profileRevision = "", ""
+		return
+	}
+	sum := sha256.Sum256(raw)
+	revision := hex.EncodeToString(sum[:])
+	profileID := "acp-native:" + revision[:16]
+	profile := map[string]any{
+		"profileId":             profileID,
+		"profileRevision":       revision,
+		"provider":              "openai",
+		"apiBase":               apiBase,
+		"apiKey":                "box-agent-auth-json",
+		"authFile":              authFile,
+		"defaultModel":          s.defaultModel,
+		"contextWindow":         s.contextWindow,
+		"maxTokens":             s.maxOutputTokens,
+		"timeout":               1200,
+		"raccoonThinkingModels": capabilities,
+	}
+	registry := map[string]any{
+		"version":  1,
+		"profiles": map[string]any{revision: profile},
+	}
+	encoded, err := json.MarshalIndent(registry, "", "  ")
+	if err != nil {
+		s.profileID, s.profileRevision = "", ""
+		return
+	}
+	encoded = append(encoded, '\n')
+	path := filepath.Join(s.configDir, modelProfilesFileName)
+	if existing, err := os.ReadFile(path); err == nil && string(existing) == string(encoded) {
+		s.profileID, s.profileRevision = profileID, revision
+		return
+	}
+	atomicWrite(path, encoded)
+	s.profileID, s.profileRevision = profileID, revision
+}
+
 func (s *modelStore) saveCacheLocked() {
 	encoded, err := json.Marshal(catalogCache{FetchedAt: s.catalogAt.Unix(), Models: s.catalog})
 	if err != nil {
@@ -307,6 +571,7 @@ func (s *modelStore) models() []catalogModel {
 	}
 	s.catalog = catalog
 	s.catalogAt = time.Now()
+	s.ensureProfileLocked()
 	s.saveCacheLocked()
 	return append([]catalogModel(nil), s.catalog...)
 }
@@ -344,8 +609,9 @@ func parseCatalog(raw []byte) ([]catalogModel, error) {
 					Desc   string   `json:"description"`
 					Tags   []string `json:"tags"`
 					Params struct {
-						ContextWindow int `json:"context_window"`
-						MaxTokens     int `json:"max_output_tokens"`
+						ContextWindow   int                 `json:"context_window"`
+						MaxTokens       int                 `json:"max_output_tokens"`
+						RaccoonThinking *thinkingCapability `json:"raccoon_thinking"`
 					} `json:"params"`
 				} `json:"models"`
 			} `json:"categories"`
@@ -385,6 +651,7 @@ func parseCatalog(raw []byte) ([]catalogModel, error) {
 				Description:   description,
 				ContextWindow: item.Params.ContextWindow,
 				MaxTokens:     item.Params.MaxTokens,
+				Thinking:      normalizeThinkingCapability(item.Params.RaccoonThinking),
 			})
 		}
 	}
@@ -398,6 +665,34 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+func normalizeThinkingCapability(capability *thinkingCapability) *thinkingCapability {
+	if capability == nil || !capability.Managed || !capability.Supported {
+		return nil
+	}
+	levels := make([]thinkingDisplayLevel, 0, len(capability.DisplayLevels))
+	for _, level := range capability.DisplayLevels {
+		switch level.Value {
+		case "level_1", "level_2", "level_3", "level_4", "level_5":
+			if strings.TrimSpace(level.Label) != "" {
+				levels = append(levels, thinkingDisplayLevel{Value: level.Value, Label: level.Label})
+			}
+		}
+	}
+	if len(levels) == 0 {
+		return nil
+	}
+	normalized := *capability
+	normalized.DisplayLevels = levels
+	if !validThinkingValue(&normalized, normalized.DefaultLevel) {
+		if normalized.CanDisable {
+			normalized.DefaultLevel = "off"
+		} else {
+			normalized.DefaultLevel = levels[0].Value
+		}
+	}
+	return &normalized
 }
 
 func (s *modelStore) selected(sessionID string) (modelSelection, bool) {
@@ -438,23 +733,44 @@ func (s *modelStore) selectModel(sessionID, model string) (modelSelection, bool)
 	}
 	s.mu.Lock()
 	s.selection[sessionID] = selection
+	if level, ok := s.thoughtLevels[sessionID]; ok && level != "" && !validThinkingValue(s.thinkingForModelLocked(model), level) {
+		delete(s.thoughtLevels, sessionID)
+		s.saveThoughtLevelsLocked()
+	}
 	s.saveSelectionLocked()
 	s.mu.Unlock()
 	return selection, true
 }
 
-// binding returns the per-prompt llm_binding for a session that chose a model.
+// binding returns the per-prompt llm_binding for a session. The default model
+// also gets a binding so a generated model profile (and its thinking
+// capabilities) is always in effect.
 func (s *modelStore) binding(sessionID string) map[string]any {
-	selection, ok := s.selected(sessionID)
-	if !ok {
-		return nil
+	s.models()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	selection, ok := s.selection[sessionID]
+	if !ok || selection.Model == "" {
+		selection = modelSelection{
+			Model:         s.defaultModel,
+			ContextWindow: s.contextWindow,
+			MaxTokens:     s.maxOutputTokens,
+		}
 	}
-	return map[string]any{
+	binding := map[string]any{
 		"source":        "builtin",
 		"model":         selection.Model,
 		"contextWindow": selection.ContextWindow,
 		"maxTokens":     selection.MaxTokens,
 	}
+	if s.profileRevision != "" {
+		binding["source"] = "profile"
+		binding["version"] = 2
+		binding["profileId"] = s.profileID
+		binding["profileRevision"] = s.profileRevision
+		binding["routingMode"] = "manual"
+	}
+	return binding
 }
 
 type selectOption struct {
@@ -493,7 +809,7 @@ func (s *modelStore) configOptions(sessionID string) []configOption {
 	if !seen[current] {
 		options = append([]selectOption{{Value: current, Name: current}}, options...)
 	}
-	return []configOption{
+	return append([]configOption{
 		{
 			ID:           modelOptionID,
 			Name:         "Model",
@@ -516,5 +832,52 @@ func (s *modelStore) configOptions(sessionID string) []configOption {
 				{Value: permissionModeFull, Name: "Full"},
 			},
 		},
+	}, s.thoughtOption(sessionID, models, current)...)
+}
+
+var effortLabels = map[string]string{
+	"fast":   "Fast",
+	"medium": "Medium",
+	"high":   "High",
+	"xhigh":  "Extra High",
+	"max":    "Max",
+}
+
+func (s *modelStore) thoughtOption(sessionID string, models []catalogModel, model string) []configOption {
+	var capability *thinkingCapability
+	for _, candidate := range models {
+		if candidate.ID == model {
+			capability = candidate.Thinking
+			break
+		}
 	}
+	value := s.thoughtLevel(sessionID)
+	if !validThinkingValue(capability, value) || value == "" {
+		value = defaultThinkingValue(capability)
+	}
+	options := make([]selectOption, 0, len(effortLevels)+1)
+	if capability != nil {
+		if capability.CanDisable {
+			options = append(options, selectOption{Value: "off", Name: "Off"})
+		}
+		for _, level := range capability.DisplayLevels {
+			options = append(options, selectOption{Value: level.Value, Name: level.Label})
+		}
+	} else {
+		for _, level := range effortLevels {
+			options = append(options, selectOption{Value: level, Name: effortLabels[level]})
+		}
+	}
+	if len(options) == 0 {
+		return nil
+	}
+	return []configOption{{
+		ID:           thoughtLevelOptionID,
+		Name:         "Thinking",
+		Description:  "Reasoning effort for the next turn",
+		Category:     "thought_level",
+		Type:         "select",
+		CurrentValue: value,
+		Options:      options,
+	}}
 }

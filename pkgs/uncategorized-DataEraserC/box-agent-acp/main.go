@@ -6,11 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 var (
 	version         = "dev"
 	defaultBoxAgent string
+	defaultMartty   string
 )
 
 const defaultConfig = `api_key: "box-agent-no-auth"
@@ -24,12 +26,16 @@ enable_memory_extraction: false
 `
 
 type localState struct {
-	agentHome string
-	configDir string
+	agentHome  string
+	configDir  string
+	marttyHome string
 }
 
 func main() {
 	args := os.Args[1:]
+	if strings.HasSuffix(filepath.Base(os.Args[0]), "-resume") {
+		args = append([]string{"--resume"}, args...)
+	}
 	if len(args) == 1 {
 		switch args[0] {
 		case "--acp-proxy-version":
@@ -77,16 +83,31 @@ func main() {
 				fatal(err)
 			}
 			return
+		case "--resume":
+			if len(args) < 2 {
+				fatal(errors.New("usage: box-agent-acp --resume <session-id> [-- <tui args>]"))
+			}
+			if err := runTUI(state, args[1], args[2:]); err != nil {
+				fatal(err)
+			}
+			return
 		}
 	}
-	usage()
-	os.Exit(2)
+	resumeID, rest, err := takeResume(args)
+	if err != nil {
+		fatal(err)
+	}
+	if err := runTUI(state, resumeID, rest); err != nil {
+		fatal(err)
+	}
 }
 
 func usage() {
-	fmt.Println(`box-agent-acp — headless ACP bridge for the open-source Box-Agent
+	fmt.Println(`box-agent-acp — terminal and ACP client for the open-source Box-Agent
 
 USAGE:
+  box-agent-acp                        open the terminal UI
+  box-agent-acp --resume <id>          resume a session in the terminal UI
   box-agent-acp --acp                  speak ACP over stdio (used by WebMux)
   box-agent-acp --acp --resume <id>    resume a session through ACP
   box-agent-acp --login                log in through the browser (local callback)
@@ -99,7 +120,8 @@ STATE:
   Multi-instance runs keep state under the instance HOME (~/.box-agent).
   Direct runs keep state under $XDG_STATE_HOME/box-agent-acp/box-agent, or
   ~/.local/state/box-agent-acp/box-agent. BOX_AGENT_HOME and
-  BOX_AGENT_CONFIG_DIR override the locations.`)
+  BOX_AGENT_CONFIG_DIR override the locations. MARTTY_HOME overrides the
+  terminal UI's session root.`)
 }
 
 func fatal(err error) {
@@ -133,9 +155,13 @@ func prepareState() (localState, error) {
 	if configDir == "" {
 		configDir = filepath.Join(agentHome, "config")
 	}
+	marttyHome := os.Getenv("MARTTY_HOME")
+	if marttyHome == "" {
+		marttyHome = filepath.Join(agentHome, "martty")
+	}
 
-	state := localState{agentHome: agentHome, configDir: configDir}
-	for _, dir := range []string{state.agentHome, state.configDir} {
+	state := localState{agentHome: agentHome, configDir: configDir, marttyHome: marttyHome}
+	for _, dir := range []string{state.agentHome, state.configDir, state.marttyHome} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return localState{}, err
 		}
@@ -190,6 +216,67 @@ func agentBinary() (string, error) {
 		return defaultBoxAgent, nil
 	}
 	return "", errors.New("box-agent binary is not configured (set BOX_AGENT_ACP_REAL)")
+}
+
+func marttyBinary() (string, error) {
+	if path := os.Getenv("BOX_AGENT_ACP_MARTTY"); path != "" {
+		return path, nil
+	}
+	if defaultMartty != "" {
+		return defaultMartty, nil
+	}
+	return "", errors.New("Martty binary is not configured (set BOX_AGENT_ACP_MARTTY)")
+}
+
+func runTUI(state localState, resumeID string, args []string) error {
+	martty, err := marttyBinary()
+	if err != nil {
+		return err
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if resumeID != "" {
+		_ = os.Setenv("BOX_AGENT_HOME", state.agentHome)
+		if cwd, ok := sessionCwd(resumeID); ok {
+			if info, err := os.Stat(cwd); err == nil && info.IsDir() {
+				if err := os.Chdir(cwd); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	argv := []string{
+		martty,
+		"--agent", self,
+		"--agent-arg", "--acp",
+		"--session-root", filepath.Join(state.marttyHome, "sessions"),
+	}
+	if resumeID != "" {
+		argv = append(argv, "--session-id", resumeID)
+	}
+	argv = append(argv, args...)
+
+	env := withEnv(os.Environ(), "BOX_AGENT_HOME", state.agentHome)
+	env = withEnv(env, "BOX_AGENT_CONFIG_DIR", state.configDir)
+	env = withEnv(env, "MARTTY_HOME", state.marttyHome)
+	env = withEnv(env, "NODE_ENV", "production")
+	if resumeID != "" {
+		env = withEnv(env, "BOX_AGENT_ACP_RESUME_SESSION", resumeID)
+	}
+	return syscall.Exec(martty, argv, env)
+}
+
+func withEnv(env []string, key, value string) []string {
+	prefix := key + "="
+	out := make([]string, 0, len(env)+1)
+	for _, item := range env {
+		if !strings.HasPrefix(item, prefix) {
+			out = append(out, item)
+		}
+	}
+	return append(out, prefix+value)
 }
 
 func serveACP(state localState, resumeID string, args []string) error {

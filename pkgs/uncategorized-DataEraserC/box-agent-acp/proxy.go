@@ -9,8 +9,11 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strings"
 	"sync"
+	"syscall"
+	"time"
 )
 
 const listLimit = 200
@@ -99,6 +102,7 @@ func newProxyState(out io.Writer, resumeID string, models *modelStore) *proxySta
 func serve(real, configDir string) error {
 	cmd := exec.Command(real)
 	cmd.Stderr = os.Stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -110,7 +114,27 @@ func serve(real, configDir string) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	return proxyProcess(os.Stdin, os.Stdout, stdin, stdout, cmd.Wait, configDir)
+	pgid := cmd.Process.Pid
+	stopSignals := make(chan struct{})
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	go func() {
+		select {
+		case <-signals:
+			_ = syscall.Kill(-pgid, syscall.SIGTERM)
+		case <-stopSignals:
+			return
+		}
+		select {
+		case <-time.After(3 * time.Second):
+			_ = syscall.Kill(-pgid, syscall.SIGKILL)
+		case <-stopSignals:
+		}
+	}()
+	err = proxyProcess(os.Stdin, os.Stdout, stdin, stdout, cmd.Wait, configDir)
+	close(stopSignals)
+	signal.Stop(signals)
+	return err
 }
 
 func proxyProcess(
@@ -133,22 +157,29 @@ func proxyProcess(
 		}
 	}()
 	go func() {
-		forward(clientIn, vendorWriter, state.interceptClient)
+		forward(clientIn, vendorWriter, state.interceptClient, "client")
 		closeInput()
 	}()
-	forward(vendorOut, state.out, state.rewriteServer)
+	forward(vendorOut, state.out, state.rewriteServer, "vendor")
 	close(state.toVendor)
 	_ = clientIn.Close()
 	closeInput()
 	return waitVendor()
 }
 
-func forward(src io.Reader, dst io.Writer, transform func(line []byte) []byte) {
+func forward(src io.Reader, dst io.Writer, transform func(line []byte) []byte, label string) {
+	debug := os.Getenv("ACP_BRIDGE_DEBUG") != ""
 	r := bufio.NewReaderSize(src, 1<<20)
 	for {
 		line, err := r.ReadBytes('\n')
 		if len(line) > 0 {
+			if debug {
+				debugFrame(label+"<-", line)
+			}
 			if out := transform(line); len(out) > 0 {
+				if debug {
+					debugFrame(label+"->", out)
+				}
 				writeAll(dst, out)
 			}
 		}
@@ -156,6 +187,15 @@ func forward(src io.Reader, dst io.Writer, transform func(line []byte) []byte) {
 			return
 		}
 	}
+}
+
+func debugFrame(direction string, line []byte) {
+	const limit = 4000
+	trimmed := strings.TrimRight(string(line), "\n")
+	if len(trimmed) > limit {
+		trimmed = trimmed[:limit] + "…"
+	}
+	fmt.Fprintf(os.Stderr, "acp-bridge %s %s\n", direction, trimmed)
 }
 
 func writeAll(dst io.Writer, p []byte) {
@@ -191,7 +231,7 @@ func (s *proxyState) interceptClient(line []byte) []byte {
 		_ = json.Unmarshal(msg.Params, &params)
 		_, _ = s.out.Write(listAnswer(msg.ID, params.Cwd, params.Cursor))
 		return nil
-	case "session/new", "session/load":
+	case "session/new", "session/load", "session/resume":
 		s.mu.Lock()
 		s.pending[string(msg.ID)] = msg.Method
 		s.pendingParams[string(msg.ID)] = msg.Params
@@ -208,10 +248,18 @@ func (s *proxyState) interceptClient(line []byte) []byte {
 			if rewrite {
 				if rewritten, err := rewriteNewAsLoad(out, resumeID); err == nil {
 					out = rewritten
+					var rewrittenMsg struct {
+						Params json.RawMessage `json:"params"`
+					}
+					if json.Unmarshal(rewritten, &rewrittenMsg) == nil && len(rewrittenMsg.Params) > 0 {
+						s.mu.Lock()
+						s.pendingParams[string(msg.ID)] = rewrittenMsg.Params
+						s.mu.Unlock()
+					}
 				}
 			}
 		}
-		return s.injectPermissionMeta(out)
+		return s.injectSessionMeta(out)
 	case "session/set_config_option":
 		if answer := s.setConfigOption(msg.ID, msg.Params); answer != nil {
 			_, _ = s.out.Write(answer)
@@ -250,7 +298,12 @@ func (s *proxyState) setConfigOption(id json.RawMessage, rawParams json.RawMessa
 		if !s.models.selectPermissionMode(params.SessionID, value) {
 			return errorAnswer(id, -32602, "unknown permission mode")
 		}
-		s.emitPermissionResume(params.SessionID, value)
+		s.emitSessionResume(params.SessionID)
+	case thoughtLevelOptionID:
+		if !s.models.selectThoughtLevel(params.SessionID, value) {
+			return errorAnswer(id, -32602, "unknown thought level")
+		}
+		s.emitSessionResume(params.SessionID)
 	default:
 		return errorAnswer(id, -32602, "unknown config option")
 	}
@@ -261,20 +314,30 @@ func (s *proxyState) setConfigOption(id json.RawMessage, rawParams json.RawMessa
 	return jsonAnswer(id, body)
 }
 
-// emitPermissionResume applies a mode change to an existing ACP session.
-// Box-Agent reads permission_mode at session creation, so the only in-place
-// mechanism is session/resume with updated metadata. SESSION_BUSY from a busy
-// turn is non-fatal: the choice is persisted and injected on the next
-// session/new or session/load.
-func (s *proxyState) emitPermissionResume(sessionID, mode string) {
+// emitSessionResume applies a permission/thinking change to an existing ACP
+// session. Box-Agent reads these values at session creation, so the only
+// in-place mechanism is session/resume with updated metadata. SESSION_BUSY
+// from a busy turn is non-fatal: the choice is persisted and injected on the
+// next session/new or session/load.
+func (s *proxyState) emitSessionResume(sessionID string) {
+	if s.models == nil {
+		return
+	}
 	requestID := s.nextRequestID()
 	s.mu.Lock()
 	s.syntheticIDs[requestID] = true
 	ctx := s.sessionCtx[sessionID]
 	s.mu.Unlock()
+	meta := map[string]any{"permission_mode": s.models.permissionMode(sessionID)}
+	if binding := s.models.binding(sessionID); binding != nil {
+		meta["llm_binding"] = binding
+	}
+	for key, value := range s.models.thoughtMeta(sessionID) {
+		meta[key] = value
+	}
 	params := map[string]any{
 		"sessionId": sessionID,
-		"_meta":     map[string]any{"permission_mode": mode},
+		"_meta":     meta,
 	}
 	if ctx.Cwd != "" {
 		params["cwd"] = ctx.Cwd
@@ -290,6 +353,9 @@ func (s *proxyState) emitPermissionResume(sessionID, mode string) {
 	})
 	if err != nil {
 		return
+	}
+	if os.Getenv("ACP_BRIDGE_DEBUG") != "" {
+		debugFrame("synthetic->", frame)
 	}
 	select {
 	case s.toVendor <- append(frame, '\n'):
@@ -366,12 +432,15 @@ func (s *proxyState) injectBinding(line []byte, rawParams json.RawMessage) []byt
 	return append(out, '\n')
 }
 
-// injectPermissionMeta adds _meta.permission_mode to session/new and
-// session/load, which is the only point where Box-Agent reads the mode.
-func (s *proxyState) injectPermissionMeta(line []byte) []byte {
+// injectSessionMeta adds _meta.permission_mode and the session's thinking
+// choice to every call where Box-Agent reads them.
+func (s *proxyState) injectSessionMeta(line []byte) []byte {
 	if s.models == nil {
 		return line
 	}
+	// The thinking capability comes from the catalog; make sure a cached or
+	// fetched catalog (and its generated model profile) is available.
+	s.models.models()
 	var message map[string]json.RawMessage
 	if json.Unmarshal(line, &message) != nil {
 		return line
@@ -386,18 +455,35 @@ func (s *proxyState) injectPermissionMeta(line []byte) []byte {
 	if raw, ok := params["sessionId"]; ok {
 		_ = json.Unmarshal(raw, &sessionID)
 	}
-	mode := s.models.permissionMode(sessionID)
 	meta := map[string]json.RawMessage{}
 	if raw, ok := params["_meta"]; ok && len(raw) > 0 && string(raw) != "null" {
 		if json.Unmarshal(raw, &meta) != nil {
 			return line
 		}
 	}
-	encoded, err := json.Marshal(mode)
+	encoded, err := json.Marshal(s.models.permissionMode(sessionID))
 	if err != nil {
 		return line
 	}
 	meta["permission_mode"] = encoded
+	if _, exists := meta["raccoon_thinking_level"]; !exists {
+		if _, exists := meta["reasoning_effort"]; !exists {
+			for key, value := range s.models.thoughtMeta(sessionID) {
+				encodedValue, err := json.Marshal(value)
+				if err != nil {
+					continue
+				}
+				meta[key] = encodedValue
+			}
+		}
+	}
+	if _, exists := meta["llm_binding"]; !exists {
+		if binding := s.models.binding(sessionID); binding != nil {
+			if encodedBinding, err := json.Marshal(binding); err == nil {
+				meta["llm_binding"] = encodedBinding
+			}
+		}
+	}
 	encodedMeta, err := json.Marshal(meta)
 	if err != nil {
 		return line
@@ -497,6 +583,9 @@ func (s *proxyState) rewriteServer(line []byte) []byte {
 	if s.syntheticIDs[idText] {
 		delete(s.syntheticIDs, idText)
 		s.mu.Unlock()
+		if os.Getenv("ACP_BRIDGE_DEBUG") != "" {
+			debugFrame("synthetic<-", line)
+		}
 		return nil
 	}
 	rawParams := s.pendingParams[string(id)]
@@ -515,16 +604,29 @@ func (s *proxyState) rewriteServer(line []byte) []byte {
 		return line
 	}
 	var sessionID string
-	if json.Unmarshal(res["sessionId"], &sessionID) != nil || sessionID == "" {
-		return line
-	}
+	_ = json.Unmarshal(res["sessionId"], &sessionID)
 	var ctx sessionContext
 	if len(rawParams) > 0 {
 		var params map[string]json.RawMessage
 		if json.Unmarshal(rawParams, &params) == nil {
 			_ = json.Unmarshal(params["cwd"], &ctx.Cwd)
 			ctx.MCPServers = params["mcpServers"]
+			if sessionID == "" {
+				_ = json.Unmarshal(params["sessionId"], &sessionID)
+			}
 		}
+	}
+	if sessionID == "" {
+		return line
+	}
+	// session/load may answer without a sessionId; ACP clients (Martty and
+	// WebMux) need it to keep the same identity across a switch.
+	if _, ok := res["sessionId"]; !ok {
+		encodedID, err := json.Marshal(sessionID)
+		if err != nil {
+			return line
+		}
+		res["sessionId"] = encodedID
 	}
 	s.mu.Lock()
 	s.sessionCtx[sessionID] = ctx

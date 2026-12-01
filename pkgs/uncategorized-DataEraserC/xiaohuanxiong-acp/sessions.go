@@ -116,6 +116,15 @@ func listSessions(cwd string) []sessionInfo {
 	return out
 }
 
+func sessionCwd(sessionID string) (string, bool) {
+	for _, session := range listSessions("") {
+		if session.SessionID == sessionID && session.Cwd != "" {
+			return session.Cwd, true
+		}
+	}
+	return "", false
+}
+
 func transcriptHead(path string) (string, string, string) {
 	f, err := os.Open(path)
 	if err != nil {
