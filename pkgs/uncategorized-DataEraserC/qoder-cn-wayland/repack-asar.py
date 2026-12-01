@@ -15,16 +15,32 @@ fix.
 
 import hashlib
 import json
+import re
 import struct
 import sys
 from pathlib import Path
 
 TARGET = "out/main/electronMain.js"
-ANCHOR = 'm.once("ready-to-show",()=>{const z=Date.now();'
-PATCH = (
-    "setTimeout(()=>{m.isDestroyed()||m.isVisible()||"
-    "(nI?.placeForInitialShow(m),m.show())},1500),"
+# Minified per release: the window var stays `m`, but the Date.now() local and
+# the placeForInitialShow holder get new names each build (0.5.20 z/nI,
+# 0.6.1 _/oS). Match the anchor's shape and read the holder out of the bundle
+# so a version bump only fails when the structure itself changes.
+ANCHOR_RE = re.compile(
+    r'm\.once\("ready-to-show",\(\)=>\{const [A-Za-z_$][\w$]*=Date\.now\(\);'
 )
+PLACEHOLDER_RE = re.compile(r"([A-Za-z_$][\w$]*)\??\.placeForInitialShow\(m\)")
+
+
+def build_patch(text):
+    holder = PLACEHOLDER_RE.search(text)
+    shown = (
+        "m.show()"
+        if holder is None
+        else f"{holder.group(1)}?.placeForInitialShow(m),m.show()"
+    )
+    return f"setTimeout(()=>{{m.isDestroyed()||m.isVisible()||({shown})}},1500),"
+
+
 # If upstream starts shipping its own fallback, stop patching and say so.
 UPSTREAM_MARKERS = ("ready-to-show-timeout", "InitialRevealGate")
 
@@ -128,14 +144,15 @@ def main():
             )
             return
 
-    count = text.count(ANCHOR)
-    if count != 1:
+    anchors = list(ANCHOR_RE.finditer(text))
+    if len(anchors) != 1:
         raise SystemExit(
-            f"wayland-show-fix: expected 1 occurrence of the anchor, found {count}; "
+            f"wayland-show-fix: expected 1 occurrence of the anchor, found {len(anchors)}; "
             "re-check the patch for this qoder version"
         )
 
-    patched = text.replace(ANCHOR, PATCH + ANCHOR).encode("utf-8")
+    at = anchors[0].start()
+    patched = (text[:at] + build_patch(text) + text[at:]).encode("utf-8")
     print(
         f"wayland-show-fix: {TARGET} {len(content)} -> {len(patched)} bytes",
         file=sys.stderr,

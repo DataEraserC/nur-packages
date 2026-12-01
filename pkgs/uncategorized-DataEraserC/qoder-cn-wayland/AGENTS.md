@@ -16,6 +16,7 @@
 
 - 0.5.20 锚点是 `m.once("ready-to-show",()=>{const z=Date.now();`，show 变量是 `nI`。
 - 0.5.18 是 `const q=Date.now()` + `wA`；不要把 0.5.18 的补丁直接套到 0.5.20。
+- 0.6.1 是 `const _=Date.now()` + `oS`。脚本已改为按形状匹配锚点（`const <var>=Date.now();`）并从同一条 bundle 里自动提取 `placeForInitialShow` 的持有变量，变量名再随 minify 变化也不会失效；只有结构本身变化（锚点数不为 1、找不到 `placeForInitialShow`）才失败。
 - `repack-asar.py` 在锚点计数不为 1 时硬失败；如果未来上游自带兜底（出现 `InitialRevealGate` 或 `ready-to-show-timeout`），脚本会原样放行并打印提示，此时应核对上游实现后删除本包或改为只做检测。
 - 国际版 `qoder` 0.5.20 的 `out/main/electronMain.js` 锚点和变量名与 CN 版相同；若要给国际版也提供变体，复用同一脚本、把 `appDir` 换成 `Qoder` 即可。
 
