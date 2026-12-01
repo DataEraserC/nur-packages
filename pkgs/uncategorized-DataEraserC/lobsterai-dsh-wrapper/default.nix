@@ -13,12 +13,12 @@
   libxtst,
   libxfixes,
   wayland,
-  lobsterai-unwrapped,
+  lobsterai-dsh-unwrapped,
 }:
 
 stdenv.mkDerivation (finalAttrs: {
-  pname = "lobsterai-wrapper";
-  inherit (lobsterai-unwrapped) version;
+  pname = "lobsterai-dsh-wrapper";
+  inherit (lobsterai-dsh-unwrapped) version;
 
   __structuredAttrs = true;
   strictDeps = true;
@@ -52,14 +52,14 @@ stdenv.mkDerivation (finalAttrs: {
   installPhase = ''
     runHook preInstall
 
-    install -Dm644 ${lobsterai-unwrapped}/opt/lobsterai/resources/app-icon/512x512.png "$out/share/icons/hicolor/512x512/apps/lobsterai.png"
+    install -Dm644 ${lobsterai-dsh-unwrapped}/opt/lobsterai/resources/app-icon/512x512.png "$out/share/icons/hicolor/512x512/apps/lobsterai.png"
 
     mkdir -p "$out/bin" "$out/libexec"
     # dontPatchELF keeps Electron and the native modules on $ORIGIN-relative
     # rpath, so every library they link needs to be on LD_LIBRARY_PATH here:
     # libstdc++ for the modules themselves and, since 2026.10.16, the X11,
     # libevdev and Wayland clients that selection-hook's prebuilt .node needs.
-    makeWrapper ${lobsterai-unwrapped}/opt/lobsterai/LobsterAI "$out/libexec/lobsterai" \
+    makeWrapper ${lobsterai-dsh-unwrapped}/opt/lobsterai/LobsterAI "$out/libexec/lobsterai" \
       --add-flags "--no-sandbox" \
       --add-flags "\''${NIXOS_OZONE_WL:+\''${WAYLAND_DISPLAY:+--ozone-platform-hint=auto --enable-features=WaylandWindowDecorations --enable-wayland-ime=true --wayland-text-input-version=3}}" \
       --prefix LD_LIBRARY_PATH : "${
@@ -99,7 +99,7 @@ stdenv.mkDerivation (finalAttrs: {
   '';
 
   passthru = {
-    unwrapped = lobsterai-unwrapped;
+    unwrapped = lobsterai-dsh-unwrapped;
     aiProvenance = [
       {
         agent = "dsh";

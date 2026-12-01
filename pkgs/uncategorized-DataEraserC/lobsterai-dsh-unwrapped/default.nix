@@ -10,17 +10,24 @@
 }:
 
 let
-  version = "2026.11.20";
+  version = "2026.11.30";
 
   src = fetchFromGitHub {
     owner = "netease-youdao";
     repo = "LobsterAI";
     tag = version;
-    hash = "sha256-YGkpXezqnWjL0LvODGPL50bpK/An9Gu53VCTgPdU8Fs=";
+    hash = "sha256-7MaDA7ksmu6LfUvWTuc2pc0AfcYPfFbzwMD6qEiBhTM=";
   };
 
-  openclawRuntime = callPackage ./openclaw-runtime.nix { lobsteraiSrc = src; };
+  # Since 2026.11.27 LobsterAI ships the dsh (DeepSeek Harness) engine instead of
+  # OpenClaw: the app spawns a bundled dsh host (`--profile lobsterai --host
+  # 127.0.0.1 --port 0`, DSH_HOME=<userData>/dsh-profile), fully isolated from a
+  # system dsh. The runtime lives under resources/dsh-runtime (lib/bin.js +
+  # node_modules + bundled pnpm).
+  dshRuntime = callPackage ./lobsterai-dsh-runtime.nix { lobsteraiSrc = src; };
 
+  # Bundled skills that need their own node_modules. web-search (SKILL.md only)
+  # and the remaining skills carry no deps and ship straight from src.
   mkSkill =
     {
       pname,
@@ -28,7 +35,6 @@ let
       skillDir,
       lockfile,
       hash,
-      buildScript ? "",
     }:
     let
       skillDeps = fetchNpmDeps {
@@ -58,7 +64,6 @@ let
 
       buildPhase = ''
         runHook preBuild
-        ${buildScript}
         runHook postBuild
       '';
 
@@ -77,21 +82,6 @@ let
         platforms = lib.platforms.linux;
       };
     };
-
-  skillWebSearch = mkSkill {
-    pname = "lobsterai-skill-web-search";
-    description = "Bundled dependencies for the LobsterAI web-search skill";
-    skillDir = "SKILLs/web-search";
-    lockfile = ./skills/web-search/package-lock.json;
-    hash = "sha256-NPqgo44sadjEp4X4CCYInOSuso1JuOh3eQBzUcRNvrk=";
-    buildScript = ''
-      (
-        cd SKILLs/web-search
-        ./node_modules/.bin/tsc -p tsconfig.json
-      )
-      node -e "const fs=require('fs');['.connection','.server.log','.server.pid'].forEach(f=>{try{fs.unlinkSync('SKILLs/web-search/'+f)}catch(e){}});"
-    '';
-  };
 
   skillEmail = mkSkill {
     pname = "lobsterai-skill-email";
@@ -112,14 +102,14 @@ let
   appDeps = fetchNpmDeps {
     name = "lobsterai-${version}-npm-deps";
     inherit src;
-    hash = "sha256-0Sk/k1bFx0Em3R8oXxYKrJwCMdNU7GKGcjMngYR6jJg=";
+    hash = "sha256-9Tie8JigBYBEa563bsK8CPwC9Kc4D+Z/ufj7LlHCr38=";
     postPatch = ''
       cp ${./package-lock.json} package-lock.json
     '';
   };
 in
 stdenv.mkDerivation (finalAttrs: {
-  pname = "lobsterai-unwrapped";
+  pname = "lobsterai-dsh-unwrapped";
   inherit version src;
 
   __structuredAttrs = true;
@@ -156,7 +146,6 @@ stdenv.mkDerivation (finalAttrs: {
   buildPhase = ''
     runHook preBuild
 
-    cp -r ${skillWebSearch}/. SKILLs/web-search/
     cp -r ${skillPptx}/. SKILLs/pptx/
     cp -r ${skillEmail}/. SKILLs/imap-smtp-email/
 
@@ -197,8 +186,9 @@ stdenv.mkDerivation (finalAttrs: {
     mkdir -p "$app/resources/app-icon"
     install -Dm644 build/icons/png/512x512.png "$app/resources/app-icon/512x512.png"
 
-    mkdir -p "$app/resources/cfmind"
-    cp -r ${openclawRuntime}/. "$app/resources/cfmind/"
+    # Embedded dsh runtime; the app resolves it at resources/dsh-runtime.
+    mkdir -p "$app/resources/dsh-runtime"
+    cp -r ${dshRuntime}/. "$app/resources/dsh-runtime/"
     cp -r SKILLs "$app/resources/SKILLs"
 
     runHook postInstall
@@ -220,15 +210,14 @@ stdenv.mkDerivation (finalAttrs: {
       }
     ];
     inherit
-      openclawRuntime
-      skillWebSearch
+      dshRuntime
       skillEmail
       skillPptx
       ;
   };
 
   meta = {
-    description = "Unwrapped LobsterAI application tree without the launcher wrapper, for use with lobsterai-wrapper";
+    description = "Unwrapped LobsterAI application tree (dsh engine) without the launcher wrapper, for use with lobsterai-dsh-wrapper";
     homepage = "https://github.com/netease-youdao/LobsterAI";
     license = lib.licenses.mit;
     maintainers = import ../maintainers.nix;
