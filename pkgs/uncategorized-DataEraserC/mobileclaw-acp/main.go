@@ -333,7 +333,10 @@ func serveACP(state localState, resumeID string, args []string) error {
 	if len(args) > 0 {
 		return fmt.Errorf("unexpected arguments after --acp: %s", strings.Join(args, " "))
 	}
-	refreshIfNeeded(state)
+	// The desktop rebinds its token with aiProvider on every bootstrap; do
+	// the same here so a token from a previous session is usable for the
+	// gateway models immediately instead of waiting for near-expiry refresh.
+	refreshIfNeeded(state, true)
 	// Mirror the desktop's gateway model list into engine.json before the
 	// engine starts, so CIDC-RP-48 models are accepted and appear in the ACP
 	// model picker. Non-fatal when offline or logged out.

@@ -744,12 +744,12 @@ func renderTerminalQR(pngBase64 string) error {
 // refreshIfNeeded swaps a near-expiry bridge token for a fresh one. Desktop
 // tokens are left alone: the desktop client refreshes its own file and the
 // engine re-reads it per request.
-func refreshIfNeeded(state localState) {
+func refreshIfNeeded(state localState, force ...bool) {
 	st, err := readTokenStore(state)
 	if err != nil || st.RefreshToken == "" || st.AccessToken == "" {
 		return
 	}
-	if st.ExpiresAt == 0 || st.ExpiresAt > time.Now().Add(10*time.Minute).UnixMilli() {
+	if len(force) == 0 && (st.ExpiresAt == 0 || st.ExpiresAt > time.Now().Add(10*time.Minute).UnixMilli()) {
 		return
 	}
 	device, err := resolveDevice(state)
