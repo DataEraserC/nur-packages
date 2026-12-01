@@ -27,7 +27,7 @@ final: prev: {
         'return None  # store copy of a dirty tree is deleted before use'
       substituteInPlace nix_update/eval.nix --replace-fail \
         '  raw_version_position = sanitizePosition (builtins.unsafeGetAttrPos "version" pkg);' \
-        '  raw_version_position = (let s = sanitizePosition (builtins.unsafeGetAttrPos "version" pkg); r = builtins.tryEval (builtins.deepSeq s.file s); in if r.success then r.value else sanitizePosition (positionFromMeta pkg));'
+        '  raw_version_position = (let p = builtins.unsafeGetAttrPos "version" pkg; in if p == null then null else let r = builtins.tryEval (builtins.deepSeq (sanitizePosition p).file (sanitizePosition p)); in if r.success then r.value else sanitizePosition (positionFromMeta pkg));'
       substituteInPlace nix_update/eval.nix --replace-fail \
         '      sanitizePosition (builtins.unsafeGetAttrPos "src" pkg)' \
         '      (let s = sanitizePosition (builtins.unsafeGetAttrPos "src" pkg); r = builtins.tryEval (builtins.deepSeq s.file s); in if r.success then r.value else sanitizePosition (positionFromMeta pkg))'
