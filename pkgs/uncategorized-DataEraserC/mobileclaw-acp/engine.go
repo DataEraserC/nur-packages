@@ -73,6 +73,9 @@ func startEngine(state localState) (*Engine, error) {
 		"MOBILECLAW_NODE="+node,
 		"MOBILECLAW_LOG_DIR="+state.logDir,
 	)
+	if state.desktopHome != "" {
+		env = append(env, "OPENCODE_TEST_HOME="+state.desktopHome)
+	}
 
 	cmd := exec.Command(node, engineJS, "serve", "--port", strconv.Itoa(port), "--hostname", "127.0.0.1", "--print-logs")
 	cmd.Env = env

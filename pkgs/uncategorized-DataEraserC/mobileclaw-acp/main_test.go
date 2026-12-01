@@ -1595,6 +1595,68 @@ func TestEnsureEngineDefaultModel(t *testing.T) {
 
 // A refresh without userId drops the vendor's identity binding, so
 // refreshIfNeeded must carry the stored account (or look it up) in the body.
+func TestEncryptDesktopTokenRoundTrip(t *testing.T) {
+	const token, fingerprint = "eyJhbGciOiJSUzI1NiJ9.payload", "fp-123"
+	encoded, err := encryptDesktopToken(token, fingerprint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := decryptDesktopToken(encoded, fingerprint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != token {
+		t.Fatalf("round-trip token = %q, want %q", got, token)
+	}
+}
+
+func TestPrepareEngineDesktopConfigUsesBridgeToken(t *testing.T) {
+	dir := t.TempDir()
+	old := desktopConfigPath
+	desktopConfigPath = filepath.Join(dir, "desktop-config.json")
+	t.Cleanup(func() { desktopConfigPath = old })
+	const token = "eyJhbGciOiJSUzI1NiJ9.bridge-token"
+	encrypted, err := encryptDesktopToken(token, "fp-xyz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := map[string]any{
+		"token": encrypted, "refreshToken": "old", "systemFingerprint": "fp-xyz",
+		"aiProvider": "CIDC-RP-48", "workspaceMode": "personal",
+	}
+	raw, _ := json.Marshal(source)
+	if err := writeFileSync0600(desktopConfigPath, raw); err != nil {
+		t.Fatal(err)
+	}
+	state := localState{home: dir}
+	home, err := prepareEngineDesktopConfig(state, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copyPath := filepath.Join(home, ".config", "com.cmss.mobileclaw-desktop", "config.json")
+	got, err := readFileLimited(copyPath, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Token      string `json:"token"`
+		AIProvider string `json:"aiProvider"`
+	}
+	if err := json.Unmarshal(got, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	plain, err := decryptDesktopToken(cfg.Token, "fp-xyz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain != token {
+		t.Fatalf("engine desktop token = %q, want bridge token", plain)
+	}
+	if cfg.AIProvider != "CIDC-RP-48" {
+		t.Fatalf("aiProvider = %q", cfg.AIProvider)
+	}
+}
+
 func TestRefreshIfNeededCarriesUserID(t *testing.T) {
 	state := bindFixtureState(t)
 	prev := managerBase
@@ -1649,6 +1711,9 @@ func TestRefreshIfNeededCarriesUserID(t *testing.T) {
 		json.Unmarshal((*refreshes)[0], &body)
 		if body["userId"] != "CIDC-U-1" {
 			t.Fatalf("refresh body lost the stored userId: %v", body)
+		}
+		if body["aiProvider"] == "" {
+			t.Fatalf("refresh body lost aiProvider: %v", body)
 		}
 		updated, _ := readTokenStore(state)
 		if updated.AccessToken != "fresh-access" || updated.UserID != "CIDC-U-9" {

@@ -26,11 +26,12 @@ var (
 // OpenCode-shaped storage (sessions, auth, config, logs) stays inside the
 // account or instance that owns it.
 type localState struct {
-	home       string // bridge state root
-	engineRoot string // XDG_* root handed to the engine process
-	configPath string // MOBILECLAW_CONFIG_PATH (engine.json)
-	tokenPath  string // bridge-owned token store
-	logDir     string
+	home        string // bridge state root
+	engineRoot  string // XDG_* root handed to the engine process
+	configPath  string // MOBILECLAW_CONFIG_PATH (engine.json)
+	tokenPath   string // bridge-owned token store
+	logDir      string
+	desktopHome string // OPENCODE_TEST_HOME: private desktop config copy for the engine
 }
 
 func main() {
@@ -288,6 +289,46 @@ func withEnv(env []string, key, value string) []string {
 	return append(out, prefix+value)
 }
 
+// prepareEngineDesktopConfig gives the engine a DesktopConfig it can read
+// without touching the paired desktop's read-only config file. The engine's
+// CIDC-RP-48 routes use that token, so it must be the bridge's freshly
+// refreshed one rather than the desktop's stale copy.
+func prepareEngineDesktopConfig(state localState, token string) (string, error) {
+	if desktopConfigPath == "" || token == "" || strings.HasPrefix(token, "expired:") {
+		return "", errors.New("no usable token for the engine desktop config")
+	}
+	raw, err := readFileLimited(desktopConfigPath, 1<<20)
+	if err != nil {
+		return "", err
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return "", err
+	}
+	fingerprint, _ := cfg["systemFingerprint"].(string)
+	if fingerprint == "" {
+		return "", errors.New("desktop config has no systemFingerprint")
+	}
+	encrypted, err := encryptDesktopToken(token, fingerprint)
+	if err != nil {
+		return "", err
+	}
+	cfg["token"] = encrypted
+	home := filepath.Join(state.home, "desktop-config-home")
+	dir := filepath.Join(home, ".config", "com.cmss.mobileclaw-desktop")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	out, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	if err := writeFileSync0600(filepath.Join(dir, "config.json"), out); err != nil {
+		return "", err
+	}
+	return home, nil
+}
+
 func serveACP(state localState, resumeID string, args []string) error {
 	if len(args) > 0 {
 		return fmt.Errorf("unexpected arguments after --acp: %s", strings.Join(args, " "))
@@ -326,6 +367,11 @@ func serveACP(state localState, resumeID string, args []string) error {
 
 	if err := ensureEngineDefaultModel(state); err != nil {
 		fmt.Fprintln(os.Stderr, "mobileclaw-acp: engine default model bootstrap failed:", err)
+	}
+	if home, err := prepareEngineDesktopConfig(state, token); err != nil {
+		fmt.Fprintln(os.Stderr, "mobileclaw-acp: engine desktop config copy failed:", err)
+	} else {
+		state.desktopHome = home
 	}
 
 	engine, err := startEngine(state)
