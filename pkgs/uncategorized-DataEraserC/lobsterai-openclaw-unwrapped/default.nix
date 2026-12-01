@@ -206,7 +206,10 @@ stdenv.mkDerivation (finalAttrs: {
 
   passthru = {
     npmDeps = appDeps;
-    updateScript = [ (toString ./update.sh) ];
+    # Frozen at 2026.11.20: upstream switched to dsh (2026.11.27) and no newer
+    # tag carries an OpenClaw runtime, so this build has no update path. The
+    # dsh successor is lobsterai-dsh-unwrapped; keep this one off the
+    # auto-update sweep instead of letting update.sh fail on every run.
     aiProvenance = [
       {
         agent = "dsh";
