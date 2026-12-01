@@ -242,9 +242,19 @@ func TestLoginWebLoopbackWritesAuth(t *testing.T) {
 	}
 
 	callback := redirect + "?code=web-code&state=" + url.QueryEscape(nonce)
-	response, err := http.Get(callback)
-	if err != nil {
-		t.Fatal(err)
+	// The callback listener is accepting, but Serve may not have reached its
+	// accept loop yet on a loaded builder; a retry avoids a spurious EOF.
+	var response *http.Response
+	var getErr error
+	for attempt := 0; attempt < 20; attempt++ {
+		response, getErr = http.Get(callback)
+		if getErr == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if getErr != nil {
+		t.Fatal(getErr)
 	}
 	body := make([]byte, 4096)
 	n, _ := response.Body.Read(body)

@@ -94,6 +94,11 @@ func webPage(response http.ResponseWriter, status int, message string) {
 	response.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
 	response.WriteHeader(status)
 	fmt.Fprintf(response, "<!doctype html><html lang=\"zh\"><meta charset=\"utf-8\"><title>商汤小浣熊</title><h1>%s</h1><p>可以关闭此页面。</p></html>", html.EscapeString(message))
+	// The caller closes the listener as soon as this handler reports back; flush
+	// so the browser receives the page before the connection is torn down.
+	if flusher, ok := response.(http.Flusher); ok {
+		flusher.Flush()
+	}
 }
 
 func loginWebWith(state localState, lifetime time.Duration, emit func(link string)) error {
