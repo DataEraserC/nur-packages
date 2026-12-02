@@ -199,6 +199,18 @@ func (e *Engine) streamEvents(ch chan<- Event) {
 	}
 }
 
+// EngineError is a non-2xx engine response. It keeps the status and body so
+// the ACP layer can show the provider/model message instead of swallowing it.
+type EngineError struct {
+	Method, Path string
+	Status       int
+	Body         string
+}
+
+func (e *EngineError) Error() string {
+	return fmt.Sprintf("%s %s: %d %s", e.Method, e.Path, e.Status, strings.TrimSpace(e.Body))
+}
+
 func (e *Engine) do(method, path string, body any) (json.RawMessage, error) {
 	var reader io.Reader
 	if body != nil {
@@ -226,7 +238,7 @@ func (e *Engine) do(method, path string, body any) (json.RawMessage, error) {
 		return nil, err
 	}
 	if resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("%s %s: %d %s", method, path, resp.StatusCode, strings.TrimSpace(string(data)))
+		return nil, &EngineError{Method: method, Path: path, Status: resp.StatusCode, Body: string(data)}
 	}
 	return json.RawMessage(data), nil
 }

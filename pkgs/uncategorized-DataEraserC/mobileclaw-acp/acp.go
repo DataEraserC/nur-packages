@@ -332,7 +332,7 @@ func (p *acpProxy) handlePrompt(msg rpcMessage) {
 		// The engine streams early failures (e.g. provider auth) as events
 		// and answers the async POST with an error status; give the event
 		// stream a grace window to deliver the turn end before surfacing.
-		st.setHTTPFailure(err.Error())
+		st.setHTTPFailure(engineFailureText(err))
 	}
 
 	select {
@@ -340,8 +340,50 @@ func (p *acpProxy) handlePrompt(msg rpcMessage) {
 	case <-time.After(promptPostGrace(err != nil)):
 	}
 
+	// An engine failure that produced no assistant text would otherwise be
+	// invisible: WebMux only sees a stop reason. Show the provider/model
+	// message, then end the turn normally instead of reporting a refusal.
+	if text := st.hiddenFailure(); text != "" {
+		p.notifySession(params.SessionID, map[string]any{
+			"sessionUpdate": "agent_message_chunk",
+			"content":       map[string]any{"type": "text", "text": text},
+		})
+	}
+
 	stop := st.stopReason()
 	p.answer(msg.ID, map[string]any{"stopReason": stop})
+}
+
+// engineFailureText extracts the human message from an engine error body.
+// Providers return {"message": ...}, {"error": "..."} or
+// {"error": {"message": ...}}; fall back to the raw body.
+func engineFailureText(err error) string {
+	var ee *EngineError
+	if !errors.As(err, &ee) {
+		return err.Error()
+	}
+	var body struct {
+		Message string          `json:"message"`
+		Error   json.RawMessage `json:"error"`
+	}
+	if json.Unmarshal([]byte(ee.Body), &body) == nil {
+		if body.Message != "" {
+			return body.Message
+		}
+		if len(body.Error) > 0 {
+			var text string
+			if json.Unmarshal(body.Error, &text) == nil && text != "" {
+				return text
+			}
+			var nested struct {
+				Message string `json:"message"`
+			}
+			if json.Unmarshal(body.Error, &nested) == nil && nested.Message != "" {
+				return nested.Message
+			}
+		}
+	}
+	return strings.TrimSpace(ee.Body)
 }
 
 func promptPostGrace(hasErr bool) time.Duration {

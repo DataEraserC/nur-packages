@@ -159,7 +159,9 @@ func (s *sessionState) recordMessage(id, role string, errInfo *messageErrorInfo)
 }
 
 // stopReason maps the finished turn onto ACP's vocabulary. Engine errors were
-// already streamed as message text; only the stopReason differs.
+// already streamed as message text; only the stopReason differs. A provider,
+// model or engine failure is not a user refusal: ending with end_turn keeps
+// WebMux's queue running, and hiddenFailure() surfaces the text first.
 func (s *sessionState) stopReason() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -170,15 +172,24 @@ func (s *sessionState) stopReason() string {
 		return "max_tokens"
 	case s.turnErrName != "":
 		return "end_turn"
-	case s.httpFailure != "" && !s.anyAssistantSeen():
-		return "refusal"
 	default:
 		return "end_turn"
 	}
 }
 
-func (s *sessionState) anyAssistantSeen() bool {
-	return len(s.turnMessages) > 0
+// hiddenFailure returns the engine's failure text only when the turn produced
+// no assistant message. The prompt handler shows it before answering, so an
+// early engine failure is not silent.
+func (s *sessionState) hiddenFailure() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.turnMessages) > 0 {
+		return ""
+	}
+	if s.turnErrMessage != "" {
+		return s.turnErrMessage
+	}
+	return s.httpFailure
 }
 
 func (s *sessionState) lastToolCallID() string {

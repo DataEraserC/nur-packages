@@ -144,6 +144,8 @@ type fakeEngine struct {
 	baseURL     string
 	lock        sync.Mutex
 	promptB     capture
+	promptCode  int
+	promptBody  string
 	abortB      capture
 	permReplies capture
 	sessions    map[string]SessionInfo
@@ -203,6 +205,14 @@ func newFakeEngine(t *testing.T) *fakeEngine {
 		case strings.HasSuffix(path, "/prompt_async") && r.Method == http.MethodPost:
 			body, _ := io.ReadAll(r.Body)
 			fe.promptB.add(string(body))
+			fe.lock.Lock()
+			code, response := fe.promptCode, fe.promptBody
+			fe.lock.Unlock()
+			if code != 0 {
+				w.WriteHeader(code)
+				_, _ = w.Write([]byte(response))
+				return
+			}
 			w.WriteHeader(http.StatusNoContent)
 		case strings.HasSuffix(path, "/abort") && r.Method == http.MethodPost:
 			body, _ := io.ReadAll(r.Body)
@@ -1798,4 +1808,67 @@ func TestRefreshIfNeededCarriesUserID(t *testing.T) {
 			t.Fatalf("must not guess an account: %v", last)
 		}
 	})
+}
+
+func TestPromptEngineFailureIsVisibleAndEnds(t *testing.T) {
+	bed := newTestBed(t)
+	ses := bed.request("sn-1", "session/new", map[string]any{"cwd": "/work"})
+	sesID, _ := ses["result"].(map[string]any)["sessionId"].(string)
+	bed.fe.lock.Lock()
+	bed.fe.promptCode = http.StatusBadRequest
+	bed.fe.promptBody = `{"message":"当前模型输出中断，模型异常或输出内容有敏感信息"}`
+	bed.fe.lock.Unlock()
+
+	bed.from = bed.client.count()
+	bed.client.send(map[string]any{
+		"jsonrpc": "2.0", "id": "p-fail", "method": "session/prompt",
+		"params": map[string]any{
+			"sessionId": sesID,
+			"prompt":    []map[string]any{{"type": "text", "text": "hello"}},
+		},
+	})
+	deadline := time.Now().Add(5 * time.Second)
+	for bed.fe.promptB.count() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if bed.fe.promptB.count() == 0 {
+		t.Fatal("prompt_async never reached the fake engine")
+	}
+	bed.emit(idleEvent(sesID))
+
+	line := bed.client.waitForFrom(bed.t, bed.from, func(line string) bool {
+		return strings.Contains(line, `"id":"p-fail"`) && strings.Contains(line, "stopReason")
+	}, 5*time.Second)
+	if !strings.Contains(line, `"stopReason":"end_turn"`) {
+		t.Fatalf("stopReason = %s, want end_turn", line)
+	}
+	found := false
+	for _, frame := range bed.updatesSince(bed.from) {
+		params, _ := frame["params"].(map[string]any)
+		update, _ := params["update"].(map[string]any)
+		if update["sessionUpdate"] != "agent_message_chunk" {
+			continue
+		}
+		content, _ := update["content"].(map[string]any)
+		if text, _ := content["text"].(string); strings.Contains(text, "当前模型输出中断") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("engine failure text was not streamed: %v", bed.client.linesSince(t, bed.from))
+	}
+}
+
+func TestEngineFailureText(t *testing.T) {
+	cases := []struct{ body, want string }{
+		{`{"message":"m1"}`, "m1"},
+		{`{"error":"m2"}`, "m2"},
+		{`{"error":{"message":"m3"}}`, "m3"},
+		{`plain failure`, "plain failure"},
+	}
+	for _, tc := range cases {
+		if got := engineFailureText(&EngineError{Body: tc.body}); got != tc.want {
+			t.Fatalf("engineFailureText(%q) = %q, want %q", tc.body, got, tc.want)
+		}
+	}
 }
