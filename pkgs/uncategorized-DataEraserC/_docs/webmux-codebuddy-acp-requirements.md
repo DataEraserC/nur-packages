@@ -73,17 +73,19 @@
 | ---------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 | WebMux downstream branch | 通用 external ACP、hybrid-session 修复、ownership 治理及其通用测试与文档                          | 获准公共分支上的匿名连续提交范围与 `downstream/ownership.json` |
 | NUR `webmux`             | upstream base 源码、前端/Go 依赖哈希与组合 updater                                                        | `pkgs/uncategorized-DataEraserC/webmux/default.nix`             |
-| NUR `webmux-acp`         | 复用 `webmux` 构建定义，源码直接固定到审计 overlay tip，并扩大 check 范围                                  | `webmux-acp/default.nix`                                        |
+| webmux-anonymous `nix/`  | `webmux-acp` derivation、version/依赖哈希、curated check 与 flake 输出                                     | `nix/webmux-acp.nix` + `downstream/ownership.json`              |
 | NUR `codebuddy-acp`    | CodeBuddy 专用双模式入口及 stdio ACP compatibility proxy                                                   | `codebuddy-acp/`                                                |
 | NUR `qodercli` / `qoderclicn` | Qoder CLI 两个 edition 的上游二进制固定来源与更新闸门                                          | `qoder-cli-common.nix` 与各自 `release.json`、`update.sh`        |
-| nix-config             | CodeBuddy/ZCode/Qoder CLI 实例声明、state compatibility、WebMux JSON 与 NUR pin                              | 对应 module、host 与 focused test                               |
+| nix-config             | CodeBuddy/ZCode/Qoder CLI 实例声明、state compatibility、WebMux JSON 与 webmux-acp/NUR pin                  | 对应 module、host 与 focused test                               |
 | 本文件                 | 跨层不变量、升级顺序与验收矩阵                                                                             | 本文件；其它 `AGENTS.md` 只保留触发指针和本地实现经验           |
 
-WebMux upstream 不承载下游实例；NUR 不手工维护第二份实现；nix-config 不内嵌包实现；包级指南不复制本文件的规范正文。
+WebMux upstream 不承载下游实例；`webmux-acp` 的打包由 webmux-anonymous 仓库维护，NUR 只保留 base `webmux`；nix-config 不内嵌包实现；包级指南不复制本文件的规范正文。
 
-## 4. NUR 包与固定源码来源
+## 4. 包与固定源码来源
 
-### PKG-01：`webmux` 与 `webmux-acp` 共用构建与依赖基线
+**2026-12-02 迁移**：`webmux-acp` 的 derivation 已从 NUR 移到 webmux-anonymous（`nix/webmux-acp.nix` + 根 `flake.nix`），并由该仓库 `downstream/ownership.json` 的 `WM-DS-05` 治理。NUR 只保留 base `webmux`。下面的 PKG 条款继续约束跨包不变量；具体路径、version 与哈希以 webmux-anonymous 的 [`nix/README.md`](https://github.com/desktop-tools-which-may-be-useful/webmux/blob/feat/external-acp-commands-v0.20.0/nix/README.md) 为准。
+
+### PKG-01：`webmux` 与 `webmux-acp` 分层构建、共享依赖基线
 
 主 `webmux` 与 `webmux-acp` 必须取同一 version、frontend pnpm deps、Go vendor deps 和完整构建定义。主包源码固定到审计过的 upstream base；`webmux-acp` 把 source 原子化替换为从该 base 延伸的固定 overlay tip，不复制或漂移主包构建逻辑。
 
@@ -91,29 +93,29 @@ WebMux upstream 不承载下游实例；NUR 不手工维护第二份实现；nix
 
 | 项目                     | 值                                                    |
 | ------------------------ | ----------------------------------------------------- |
-| version                  | `0.19.1-unstable-2026-11-28`                          |
-| upstream rev             | `20743140a0b1559fdb1424e892ff7a64760e2229`            |
-| upstream source hash     | `sha256-0aDgDamIMnlY4R5jOjhHaLxGT5BKgf/f9lwg4eLZ26Y=` |
-| downstream overlay tip   | `0144ed0c85b124b8b7a2aaf24ba4476ed5db8ab0`            |
-| downstream source hash   | `sha256-JMpnMdIFgJYDc83nMEN0P3c/bKC3545L/9BRODG0qEA=` |
+| version                  | `0.20.0-unstable-2026-12-02`                          |
+| upstream tag             | `v0.20.0`                                             |
+| upstream base            | `a1c8370aaad24bac8a06f4053d1bbd80502bb6e4`            |
+| downstream branch        | `feat/external-acp-commands-v0.20.0`                  |
+| nix-config input         | `flake.lock` 中的 webmux-acp rev                      |
 | pnpm hash                | `sha256-jeufMwHqygtsf2FdXQIN/okE2lyVjS+EjYy+2fxXGv4=` |
 | vendor hash              | `sha256-3DGb4/ib8UVDke83n2lJtmAurgPnRc63gybQv+aWIxc=` |
 
-`webmux-acp` 的 overlay 已 rebase 到 tag `v0.19.1`（upstream rev 即 `downstream/ownership.json` 的 `upstreamBase`），与主包共享前端依赖哈希与 Go vendor baseline；主包 updater 之后把 `webmux/` 推进到更新的 upstream HEAD，两者的依赖集合未变，但 acp 仍显式固定自己的 source、version 与这两类哈希，避免主包漂移时破坏冻结 tip 的可构建性。0.14.5 时期为兼容旧树而加的三个 override 已删除。
+`webmux-acp` 的 overlay 已 rebase 到 tag `v0.20.0`（upstream base 即 `downstream/ownership.json` 的 `upstreamBase`），与 NUR base `webmux` 共享前端 pnpm lock 与 Go vendor 依赖集合。打包移动到 webmux-anonymous 后不再抓取 source archive：flake 直接以该仓库的 `self` 构建，version 与两个依赖哈希固定在 `nix/webmux-acp.nix`；每次重放 overlay 后由构建报错确认哈希归属。
 
 ### PKG-02：ACP source 等于一个可审计的匿名下游 overlay 范围
 
-`webmux-acp` 必须直接固定 `mzdluo123/webmux` 中可解析的 downstream overlay tip 及其 Nix source hash，不携带本地 patch。该 tip 必须由公开 fork `desktop-tools-which-may-be-useful/webmux` 的 advertised branch（当前为 `feat/external-acp-commands-v0.19.1`）保留，更新 pin 前用公开 HTTPS `git ls-remote --heads` 验证 branch 精确指向 tip。`downstream/ownership.json` 固定表中的 upstream rev，并分类该 base 到 tip 的所有新增和修改路径；ownership checker 还必须证明 base 属于 canonical upstream history。范围内每个 commit 都必须只有一个 parent、连续可追溯，并使用仓库局部身份 `anonymous <anonymous@users.noreply.github.com>` 与 WebMux Conventional Commit 规范；不得含真实身份、主机路径、私有部署名、会话/任务 ID、协作者 trailer 或下游 CodeBuddy/multi-instance 内容。
+`webmux-acp` 直接构建 webmux-anonymous 的已发布分支 commit，不携带本地 patch，也不在 NUR 保存第二份构建定义。该分支必须由公开 fork `desktop-tools-which-may-be-useful/webmux` 保留（当前为 `feat/external-acp-commands-v0.20.0`），nix-config 的 flake lock 固定实际 rev。`downstream/ownership.json` 固定表中的 upstream base，并分类该 base 到 HEAD 的所有新增和修改路径；ownership checker 还必须证明 base 属于 canonical upstream history。范围内每个 commit 都必须只有一个 parent、连续可追溯，并使用仓库局部身份 `anonymous <anonymous@users.noreply.github.com>` 与 WebMux Conventional Commit 规范；不得含真实身份、主机路径、私有部署名、会话/任务 ID、协作者 trailer 或下游 CodeBuddy/multi-instance 内容。
 
-更新基线时：按逻辑重放仍需保留的 overlay commits，完成 WebMux 功能与 ownership 验证后同时更新 tip 与 source hash；验证 base/tip ancestry、逐 commit 身份、tree scope 与公开归档 hash，不从 patch 邮件头间接推导源码版本。
+更新基线时：按逻辑重放仍需保留的 overlay commits，完成 WebMux 功能与 ownership 验证后同时更新 `upstreamBase`、发布分支与 `nix/webmux-acp.nix` 的 version/依赖哈希，再 push 分支并更新 nix-config 的 `webmux-acp` input lock；不再保存 Nix source hash，flake 直接使用 `self`。
 
 ### PKG-03：主包 updater 同时更新三类哈希
 
-主 `webmux` updater 先用 `unstableGitUpdater`（`tagFormat = "v*"`, `tagPrefix = "v"`）更新 version/rev/source，再用 `nix-update --version skip --no-src` 更新 vendorHash 与公开的 pnpmDeps hash。更新器必须忽略无关 `dev` tag；只更新 source 而留下依赖哈希是失败。
+主 `webmux` updater 先用 `unstableGitUpdater`（`tagFormat = "v*"`, `tagPrefix = "v"`）更新 version/rev/source，再用 `nix-update --version skip --no-src` 更新 vendorHash 与公开的 pnpmDeps hash。更新器必须忽略无关 `dev` tag；只更新 source 而留下依赖哈希是失败。`webmux-acp` 的 version 与两个依赖哈希由 webmux-anonymous 维护，随 overlay 重放一起从构建报错确认，不参与 NUR 的自动更新。
 
 ### PKG-04：测试范围覆盖新增 internal 包
 
-主包 `subPackages = [ "cmd/webmux" ]` 会把默认 Go check 收窄。`webmux-acp` 必须显式运行 external ACP 所涉及的 internal tests，以及 terminal→chat 的 opt-in、无 capability 旧客户端、真实 HTTP query 与 CLI 路径回归；不能以主包构建成功代替新增功能测试。
+主包 `subPackages = [ "cmd/webmux" ]` 会把默认 Go check 收窄。`webmux-acp` 的 `checkPhase` 在 `nix/webmux-acp.nix`，必须显式运行 external ACP 所涉及的 internal tests，以及 terminal→chat 的 opt-in、无 capability 旧客户端、真实 HTTP query 与 CLI 路径回归；通用 ACP 历史源还必须覆盖 `internal/hybrid` 的全回合 ACP 测试、`internal/historyimport`、`internal/agent/acp/history` 与 ownership/架构/doc guards。不能以主包构建成功代替新增功能测试。
 
 ## 5. `codebuddy-acp` 产品契约
 
@@ -210,9 +212,9 @@ nix-config 通过一个 `WEBMUX_ACP_AGENTS` JSON 定义 direct、canonical wrapp
 
 ### NC-03：包来源与旧配置兼容
 
-- WebMux package 直接取 pinned `nur-DataEraserC.legacyPackages.${system}.webmux-acp`，不为改名创建本地 overlay。
+- WebMux package 取 nix-config 的 `webmux-acp` flake input（`github:desktop-tools-which-may-be-useful/webmux/<branch>`）；derivation 位于该仓库 `nix/webmux-acp.nix`，不再使用 NUR `webmux-acp`。
 - 已存在的 `launch-configs.json` 只由上游 seed-once 规则管理；迁移不得删除、逐项迁移或整体重写。旧 `multi-instance codebuddy 1` 由 multi-instance CLI alias 和同 argv 的 WebMux exact binding 兼容。
-- NUR commit 完成后再更新 nix-config 的 NUR lock；配置和 lock 必须指向包含相同 pinned package 的提交。
+- 推送 webmux-anonymous 后更新 nix-config 的 `webmux-acp` input lock；NUR 只保留 base `webmux`，其 lock 单独更新。配置与锁必须指向包含该 package 的提交。
 
 ## 9. 升级流程
 
@@ -221,10 +223,10 @@ nix-config 通过一个 `WEBMUX_ACP_AGENTS` JSON 定义 direct、canonical wrapp
 1. 读取本文件，列出本次可能受影响的需求 ID。
 2. 更新主 `webmux` 基线与三类固定输出哈希；证明 updater 不会选择无关 tag。
 3. 在该 base 上按逻辑重放仍需保留的 downstream overlay commits；运行 upstream tests/docs/architecture/user-story 与 ownership gates。
-4. 做隐私检查后发布固定 overlay tip；验证 base/tip ancestry、逐 commit 身份与 scope，并把 tip 与 Nix source hash 写入 `webmux-acp`。
+4. 做隐私检查后推送固定 overlay 分支；验证 base/HEAD ancestry、逐 commit 身份与 scope，并更新 `nix/webmux-acp.nix` 的 version/依赖哈希。
 5. Qoder CLI 走各自 `update.sh`：从 edition 的 `channels/manifest.json` 取 `.latest` 与双平台资产，清单 `sha256` 换算成 SRI 后写 `release.json`，再 `nix build` 验证（见 QC-01）。
-6. 构建并测试 `webmux`、`webmux-acp`、`codebuddy-acp`、`qodercli`、`qoderclicn`；检查公开 `bin/`。
-7. 提交 NUR 后更新 nix-config NUR lock；运行 focused eval、格式化、module tests 与目标 host build。
+6. 构建并测试 NUR `webmux` 与 webmux-anonymous `.#webmux-acp`、`codebuddy-acp`、`qodercli`、`qoderclicn`；检查公开 `bin/`。
+7. 推送 webmux-anonymous 后更新 nix-config 的 `webmux-acp` input lock；提交 NUR 后更新 NUR lock；运行 focused eval、格式化、module tests 与目标 host build。
 8. 在提交/PR 摘要按需求 ID 记录 pass、环境性限制和未运行项。任何未验证项保持未完成，不能用“构建成功”概括。
 
 ## 10. 最低验收矩阵

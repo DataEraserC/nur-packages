@@ -55,7 +55,7 @@ nix-config 的 `modules/nixos/base/custom/ai/meoo2api.nix` 指回 `meoo2api`：
 ## 维护约定
 
 - `passthru.updateScript = null`：版本/src 完全跟随基础包，自身不参与 auto-update
-  （同 webmux-acp 对 pinnedWebmux 的处理）。基础包升 rev 后本包自动用新源码构建，
+  （与 webmux-acp 过去对 pinnedWebmux 的处理同一思路）。基础包升 rev 后本包自动用新源码构建，
   补丁若不适配会在构建期报 hunk 失败——这是有意的闸门，提示维护者按上节判定
   「上游已修（删补丁）」还是「需重生成」。
 - `meta.mainProgram` 仍是 `meoo2api`（postInstall 改名逻辑继承自基础包，二进制名
