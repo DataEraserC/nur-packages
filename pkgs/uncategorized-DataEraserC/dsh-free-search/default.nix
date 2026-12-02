@@ -27,6 +27,8 @@ else
 
     deployPackage = "dsh-free-search";
 
+    patches = [ ./fix-lossless-output-paths.patch ];
+
     nativeBuildInputs = [ jq ];
 
     postPatch = ''
