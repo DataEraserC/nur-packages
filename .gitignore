@@ -16,6 +16,7 @@ update-logs/
 
 # local agent scratch/state
 .box-agent-scratch/
+.lobsterai-debug/
 .zcode/
 state/
 .codeartsdoer/

@@ -191,6 +191,25 @@ stdenv.mkDerivation (finalAttrs: {
     cp -r ${dshRuntime}/. "$app/resources/dsh-runtime/"
     cp -r SKILLs "$app/resources/SKILLs"
 
+    # LobsterAI's own Cordis bundles, shipped by electron-builder as
+    # extraResources next to the runtime. resolveBundledDshPaths() looks for
+    # them at resources/dsh-bundles/{lobsterai-host,lobsterai-channels}; when
+    # they are missing, dsh-app-boot silently skips the bundles (unreadable
+    # bundles never fail the boot), the web server comes up without
+    # /api/lobsterai/ops, and the app dies on `DSH ops "health" returned
+    # non-JSON HTTP 404: not found`. The plugins are plain .mjs with only
+    # node builtins and @deepseek-ai/* peers resolved from the runtime, so
+    # the source tree ships as-is (upstream filters only *.test.*/*.spec.*).
+    mkdir -p "$app/resources/dsh-bundles"
+    cp -r dsh-bundles/lobsterai-host "$app/resources/dsh-bundles/"
+    cp -r dsh-bundles/lobsterai-channels "$app/resources/dsh-bundles/"
+    find "$app/resources/dsh-bundles" \( -name '*.test.*' -o -name '*.spec.*' \) -delete
+
+    # skin-pack is another extraResources entry (mac/win in
+    # electron-builder.json); resolveBundledSkinCreatorSkillDir() falls back
+    # to <appPath>/resources/skin-pack, which this unpacked layout matches.
+    cp -r resources/skin-pack "$app/resources/app/resources/skin-pack"
+
     runHook postInstall
   '';
 
