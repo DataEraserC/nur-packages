@@ -67,6 +67,7 @@ type catalogModel struct {
 	ContextWindow int                 `json:"contextWindow,omitempty"`
 	MaxTokens     int                 `json:"maxTokens,omitempty"`
 	Thinking      *thinkingCapability `json:"thinking,omitempty"`
+	Vision        bool                `json:"vision,omitempty"`
 }
 
 type catalogCache struct {
@@ -438,10 +439,12 @@ func effortForLevel(level string) string {
 // raccoon_thinking_level ("requires a hosted catalog capability").
 func (s *modelStore) ensureProfileLocked() {
 	capabilities := map[string]thinkingCapability{}
+	vision := map[string]bool{}
 	for _, model := range s.catalog {
 		if model.Thinking != nil && model.Thinking.Managed && model.Thinking.Supported {
 			capabilities[model.ID] = *model.Thinking
 		}
+		vision[model.ID] = model.Vision
 	}
 	authFile := filepath.Join(s.configDir, "auth.json")
 	apiBase := strings.TrimRight(configString(s.configDir, "api_base"), "/")
@@ -465,6 +468,7 @@ func (s *modelStore) ensureProfileLocked() {
 		"maxTokens":             s.maxOutputTokens,
 		"timeout":               1200,
 		"raccoonThinkingModels": capabilities,
+		"modelVision":           vision,
 	}
 	raw, err := json.Marshal(canonical)
 	if err != nil {
@@ -487,9 +491,53 @@ func (s *modelStore) ensureProfileLocked() {
 		"timeout":               1200,
 		"raccoonThinkingModels": capabilities,
 	}
+	// imageInput belongs to the profile's default model only; the runtime
+	// ignores it for other models. Declare it from the catalog's vision tag so
+	// hosted models outside the runtime allowlist still accept image inputs.
+	for _, model := range s.catalog {
+		if model.ID == s.defaultModel {
+			profile["imageInput"] = model.Vision
+			break
+		}
+	}
+	profiles := map[string]any{revision: profile}
+	// A session may pin a different catalog model. Give each vision model its
+	// own single-model revision so switching never inherits the default
+	// model's capability declaration.
+	for _, model := range s.catalog {
+		if model.ID == s.defaultModel || !model.Vision {
+			continue
+		}
+		variant := map[string]any{}
+		for key, value := range profile {
+			variant[key] = value
+		}
+		delete(variant, "profileId")
+		delete(variant, "profileRevision")
+		window, maxTokens := model.ContextWindow, model.MaxTokens
+		if window <= 0 {
+			window = s.contextWindow
+		}
+		if maxTokens <= 0 {
+			maxTokens = s.maxOutputTokens
+		}
+		variant["defaultModel"] = model.ID
+		variant["contextWindow"] = window
+		variant["maxTokens"] = maxTokens
+		variant["imageInput"] = true
+		variantRaw, err := json.Marshal(variant)
+		if err != nil {
+			continue
+		}
+		variantSum := sha256.Sum256(variantRaw)
+		variantRevision := hex.EncodeToString(variantSum[:])
+		variant["profileId"] = "acp-native:" + variantRevision[:16]
+		variant["profileRevision"] = variantRevision
+		profiles[variantRevision] = variant
+	}
 	registry := map[string]any{
 		"version":  1,
-		"profiles": map[string]any{revision: profile},
+		"profiles": profiles,
 	}
 	encoded, err := json.MarshalIndent(registry, "", "  ")
 	if err != nil {
@@ -645,6 +693,13 @@ func parseCatalog(raw []byte) ([]catalogModel, error) {
 			if len(description) > 160 {
 				description = description[:160]
 			}
+			vision := false
+			for _, tag := range item.Tags {
+				if strings.EqualFold(strings.TrimSpace(tag), "vision") {
+					vision = true
+					break
+				}
+			}
 			models = append(models, catalogModel{
 				ID:            id,
 				Name:          firstNonEmpty(strings.TrimSpace(item.Name), id),
@@ -652,6 +707,7 @@ func parseCatalog(raw []byte) ([]catalogModel, error) {
 				ContextWindow: item.Params.ContextWindow,
 				MaxTokens:     item.Params.MaxTokens,
 				Thinking:      normalizeThinkingCapability(item.Params.RaccoonThinking),
+				Vision:        vision,
 			})
 		}
 	}
@@ -769,8 +825,48 @@ func (s *modelStore) binding(sessionID string) map[string]any {
 		binding["profileId"] = s.profileID
 		binding["profileRevision"] = s.profileRevision
 		binding["routingMode"] = "manual"
+		// A pinned vision model routes through its own single-model revision
+		// so the runtime sees imageInput=true for that exact model.
+		for _, model := range s.catalog {
+			if model.ID != selection.Model || model.ID == s.defaultModel || !model.Vision {
+				continue
+			}
+			if revision, id, ok := s.variantProfileLocked(model); ok {
+				binding["profileId"] = id
+				binding["profileRevision"] = revision
+			}
+			break
+		}
 	}
 	return binding
+}
+
+// variantProfileLocked looks up a vision model's single-model profile revision
+// as ensureProfileLocked wrote it. The caller must hold s.mu.
+func (s *modelStore) variantProfileLocked(target catalogModel) (revision, id string, ok bool) {
+	path := filepath.Join(s.configDir, modelProfilesFileName)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", "", false
+	}
+	var registry struct {
+		Profiles map[string]struct {
+			ProfileID       string `json:"profileId"`
+			ProfileRevision string `json:"profileRevision"`
+			DefaultModel    string `json:"defaultModel"`
+			ImageInput      *bool  `json:"imageInput"`
+		} `json:"profiles"`
+	}
+	if json.Unmarshal(raw, &registry) != nil {
+		return "", "", false
+	}
+	for key, profile := range registry.Profiles {
+		if profile.DefaultModel == target.ID && profile.ImageInput != nil && *profile.ImageInput &&
+			profile.ProfileRevision == key && profile.ProfileID != "" {
+			return key, profile.ProfileID, true
+		}
+	}
+	return "", "", false
 }
 
 type selectOption struct {

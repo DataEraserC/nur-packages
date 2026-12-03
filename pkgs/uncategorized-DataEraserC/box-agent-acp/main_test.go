@@ -327,7 +327,7 @@ func newCatalogServer(t *testing.T) *httptest.Server {
 			t.Errorf("authorization = %q", r.Header.Get("Authorization"))
 		}
 		_, _ = w.Write([]byte(`{"code":0,"data":{"categories":[{"type":"chat","models":[
-			{"model_name":"m1","name":"Model One","description":"first","params":{"context_window":123456,"max_output_tokens":7890,"raccoon_thinking":{"managed":true,"supported":true,"can_disable":true,"display_levels":[{"value":"level_1","label":"Minimal"},{"value":"level_3","label":"Medium"},{"value":"level_5","label":"Max"}],"default_level":"off"}}},
+			{"model_name":"m1","name":"Model One","description":"first","tags":["general","vision"],"params":{"context_window":123456,"max_output_tokens":7890,"raccoon_thinking":{"managed":true,"supported":true,"can_disable":true,"display_levels":[{"value":"level_1","label":"Minimal"},{"value":"level_3","label":"Medium"},{"value":"level_5","label":"Max"}],"default_level":"off"}}},
 			{"model_name":"m2","name":"Model Two","params":{"context_window":2222}}
 		]}]}}`))
 	}))
@@ -403,7 +403,7 @@ func TestModelCatalogOptions(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(store.configDir, modelProfilesFileName)); err != nil {
 		t.Fatalf("model profile file: %v", err)
 	}
-	if binding := store.binding("s1"); binding["source"] != "profile" || binding["profileRevision"] != store.profileRevision {
+	if binding := store.binding("s1"); binding["source"] != "profile" || binding["profileRevision"] == "" {
 		t.Fatalf("binding = %+v", binding)
 	}
 	reloaded := newModelStore(store.configDir)
@@ -412,6 +412,132 @@ func TestModelCatalogOptions(t *testing.T) {
 	}
 	if level := reloaded.thoughtLevel("s1"); level != "level_3" {
 		t.Fatalf("thought level not persisted: %q", level)
+	}
+}
+
+func TestVisionProfileBinding(t *testing.T) {
+	store := newTestModelStore(t)
+	store.models()
+	if !store.catalog[0].Vision || store.catalog[1].Vision {
+		t.Fatalf("vision tags not parsed: %+v", store.catalog)
+	}
+	raw, err := os.ReadFile(filepath.Join(store.configDir, modelProfilesFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var registry struct {
+		Version  int `json:"version"`
+		Profiles map[string]struct {
+			ProfileID       string `json:"profileId"`
+			ProfileRevision string `json:"profileRevision"`
+			DefaultModel    string `json:"defaultModel"`
+			ImageInput      *bool  `json:"imageInput"`
+			ContextWindow   int    `json:"contextWindow"`
+			MaxTokens       int    `json:"maxTokens"`
+		} `json:"profiles"`
+	}
+	if err := json.Unmarshal(raw, &registry); err != nil {
+		t.Fatal(err)
+	}
+	if registry.Version != 1 || len(registry.Profiles) != 2 {
+		t.Fatalf("registry = version %d, %d profiles", registry.Version, len(registry.Profiles))
+	}
+	base, ok := registry.Profiles[store.profileRevision]
+	if !ok || base.DefaultModel != "m0" {
+		t.Fatalf("base profile missing: %+v", base)
+	}
+	// The configured default is absent from the catalog: leave imageInput
+	// unset so the runtime keeps its own config.yaml capability declaration.
+	if base.ImageInput != nil {
+		t.Fatalf("uncataloged default model declared image input: %+v", base.ImageInput)
+	}
+	var variantRevision string
+	for revision, profile := range registry.Profiles {
+		if profile.ProfileRevision != revision || profile.ProfileID == "" {
+			t.Fatalf("profile identity mismatch: %q %+v", revision, profile)
+		}
+		if profile.DefaultModel == "m1" {
+			variantRevision = revision
+			if profile.ImageInput == nil || !*profile.ImageInput || profile.ContextWindow != 123456 || profile.MaxTokens != 7890 {
+				t.Fatalf("vision variant = %+v", profile)
+			}
+		}
+	}
+	if variantRevision == "" || variantRevision == store.profileRevision {
+		t.Fatalf("vision variant revision missing: %q", variantRevision)
+	}
+	if _, ok := store.selectModel("s1", "m1"); !ok {
+		t.Fatal("m1 rejected")
+	}
+	binding := store.binding("s1")
+	if binding["profileRevision"] != variantRevision || binding["model"] != "m1" {
+		t.Fatalf("binding = %+v", binding)
+	}
+	if _, ok := store.selectModel("s1", "m2"); !ok {
+		t.Fatal("m2 rejected")
+	}
+	if binding := store.binding("s1"); binding["profileRevision"] != store.profileRevision {
+		t.Fatalf("text model kept vision revision: %+v", binding)
+	}
+	if binding := store.binding("s2"); binding["profileRevision"] != store.profileRevision {
+		t.Fatalf("default binding = %+v", binding)
+	}
+}
+
+func TestSeedConfigVisionBackfill(t *testing.T) {
+	dir := t.TempDir()
+	if err := seedConfig(dir); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "image_input: true") {
+		t.Fatalf("fresh seed lacks image_input: %q", raw)
+	}
+	legacy := t.TempDir()
+	if err := os.WriteFile(filepath.Join(legacy, "config.yaml"), []byte(defaultConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := seedConfig(legacy); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = os.ReadFile(filepath.Join(legacy, "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != defaultConfig+visionConfigLine {
+		t.Fatalf("legacy backfill = %q", raw)
+	}
+	if err := seedConfig(legacy); err != nil {
+		t.Fatal(err)
+	}
+	raw2, _ := os.ReadFile(filepath.Join(legacy, "config.yaml"))
+	if string(raw2) != string(raw) {
+		t.Fatal("backfill not idempotent")
+	}
+	explicit := t.TempDir()
+	if err := os.WriteFile(filepath.Join(explicit, "config.yaml"), []byte(defaultConfig+"image_input: false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := seedConfig(explicit); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = os.ReadFile(filepath.Join(explicit, "config.yaml"))
+	if strings.Contains(string(raw), "image_input: true") {
+		t.Fatalf("explicit choice overwritten: %q", raw)
+	}
+	other := t.TempDir()
+	if err := os.WriteFile(filepath.Join(other, "config.yaml"), []byte("model: \"custom-model\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := seedConfig(other); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = os.ReadFile(filepath.Join(other, "config.yaml"))
+	if strings.Contains(string(raw), "image_input") {
+		t.Fatalf("foreign model config rewritten: %q", raw)
 	}
 }
 

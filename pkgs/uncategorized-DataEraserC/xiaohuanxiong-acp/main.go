@@ -25,6 +25,14 @@ enable_memory: false
 enable_memory_extraction: false
 `
 
+// visionConfigLine declares image input for the runtime's configured default
+// model. The seeded default (sn-qwen4-max) carries the gateway's vision tag but
+// is absent from Box-Agent's built-in allowlist; without an explicit capability
+// every uploaded image is evicted as model_image_support_unknown and required
+// image inputs fail the turn with INPUT_IMAGE_NOT_ADOPTED. Catalog-driven model
+// switches get their capability from the generated profile's imageInput instead.
+const visionConfigLine = "image_input: true\n"
+
 type localState struct {
 	agentHome  string
 	configDir  string
@@ -175,16 +183,41 @@ func seedConfig(configDir string) error {
 	path := filepath.Join(configDir, "config.yaml")
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, os.ErrExist) {
-		return nil
+		return backfillVisionConfig(path)
 	}
 	if err != nil {
 		return err
 	}
-	if _, err := file.WriteString(defaultConfig); err != nil {
+	if _, err := file.WriteString(defaultConfig + visionConfigLine); err != nil {
 		file.Close()
 		return err
 	}
 	return file.Close()
+}
+
+// backfillVisionConfig adds the image capability declaration to configs seeded
+// before it existed. It never touches an explicit image_input line or a
+// different default model: those choices belong to the user.
+func backfillVisionConfig(path string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	text := string(raw)
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "image_input:") {
+			return nil
+		}
+	}
+	dir := filepath.Dir(path)
+	if configString(dir, "model") != "sn-qwen4-max" {
+		return nil
+	}
+	if text != "" && !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+	atomicWrite(path, []byte(text+visionConfigLine))
+	return nil
 }
 
 func takeResume(args []string) (string, []string, error) {

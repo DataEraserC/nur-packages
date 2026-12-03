@@ -7,7 +7,7 @@
 }:
 buildGoModule (finalAttrs: {
   pname = "box-agent-acp";
-  version = "1.0.0-unstable-2026-11-30";
+  version = "1.0.0-unstable-2026-12-04";
 
   __structuredAttrs = true;
   strictDeps = true;
