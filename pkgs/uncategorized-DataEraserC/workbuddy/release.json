@@ -1,11 +1,11 @@
 {
-  "version": "5.11.6.44396970",
+  "version": "5.11.8.45417984",
   "x86_64-linux": {
-    "url": "https://download.codebuddy.cn/workbuddy/saas/linux-x64-deb/WorkBuddy-linux-x64-deb-5.11.6.44396970-0f347fd9.deb",
-    "hash": "sha256-Lu/l4ed3vIQSuL/mC5rLTMuiBZWopO7a8SARnjoVbeg="
+    "url": "https://download.codebuddy.cn/workbuddy/saas/linux-x64-deb/WorkBuddy-linux-x64-deb-5.11.8.45417984-2cb2a2cb.deb",
+    "hash": "sha256-kW0ajgjzOwtjdtb+mdMP4+FbpoCgP36+UCN+6NdXaiI="
   },
   "aarch64-linux": {
-    "url": "https://download.codebuddy.cn/workbuddy/saas/linux-arm64-deb/WorkBuddy-linux-arm64-deb-5.11.6.44396970-0f347fd9.deb",
-    "hash": "sha256-0HhcAFdMEZFLkQKTYjnUzSnV+q7Y7EgPeM8zwdDy6f0="
+    "url": "https://download.codebuddy.cn/workbuddy/saas/linux-arm64-deb/WorkBuddy-linux-arm64-deb-5.11.8.45417984-2cb2a2cb.deb",
+    "hash": "sha256-GYG2Zl/MHRo1bEOMVCNsHQ5FWbQPVDDaSNoWbnQRPjo="
   }
 }
