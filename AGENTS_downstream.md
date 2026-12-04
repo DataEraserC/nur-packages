@@ -35,7 +35,7 @@
 - 正确做法按优先级：
   1. 构建期修：`autoPatchelfHook` 或手工 `patchelf --set-interpreter`，依赖进 `buildInputs`，RPATH 指向 Nix store；
   2. 运行期才产生、构建期改不到的通用 FHS 二进制：在包内提供私有 mount namespace，把真实 Nix glibc loader 绑到它写死的解释器路径（实例：`xiaohuanxiong` 的 `launcher.sh.in` 用 bwrap 把 loader 绑到 `/lib64/ld-linux-x86-64.so.2`），只影响该应用进程树，不改变宿主；
-  3. 需要绝对路径依赖时用 `patchelf --replace-needed <soname> <store 路径>`；自解析自身 ELF 的二进制（Nuitka 等）不能用 `--set-RUNPATH`——patchelf 0.19 会新增段导致其启动段错误（实例：`xiaohuanxiong` 的 `box-agent-acp`），且要设 `dontPatchELF = true` 防 fixup 二次改写；
+  3. 需要绝对路径依赖时用 `patchelf --replace-needed <soname> <store 路径>`；自解析自身 ELF 的二进制（如 PyInstaller 的 bootloader）不能用 `--set-RUNPATH`——patchelf 0.19 会新增段导致其启动段错误（实例：`xiaohuanxiong` 的 `box-agent-acp`），且要设 `dontPatchELF = true` 防 fixup 二次改写；
   4. 上游运行时可由包内预置再复制到可写目录（seed），或把解释器换成 Nix 提供的版本
 - 自查：包定义里 `grep -n "nix-ld\|NIX_LD"` 必须为空；只有文档中说明「不要使用」的文字可以出现
 

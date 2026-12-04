@@ -133,9 +133,10 @@ stdenv.mkDerivation (finalAttrs: {
     coreutils
   ];
 
-  # The bundled Nuitka agent runtime carries a small trailer after its last
-  # section, and its self-loading breaks if patchelf rewrites more than the
-  # interpreter, so only the interpreter is patched and nothing is stripped.
+  # The bundled PyInstaller agent runtime locates the archive after its last
+  # section from its own ELF layout, and that breaks if patchelf rewrites
+  # more than the interpreter, so only the interpreter is patched and nothing
+  # is stripped.
   # dontPatchELF keeps the stdenv fixup hook from rewriting the same ELFs a
   # second time.
   dontStrip = true;
@@ -167,7 +168,7 @@ stdenv.mkDerivation (finalAttrs: {
     }
 
     # autoPatchelfHook is not used: it adds a RUNPATH to every ELF it finds,
-    # which makes the Nuitka runtime (`box-agent-acp`) segfault while parsing
+    # which makes the PyInstaller runtime (`box-agent-acp`) segfault while parsing
     # its own image. Rewriting only the interpreter leaves its layout intact.
     for exe in \
       raccoon-ai \
@@ -179,7 +180,7 @@ stdenv.mkDerivation (finalAttrs: {
     # The agent runtime is also spawned with a sanitized environment that drops
     # LD_LIBRARY_PATH (its own MCP children), so its dependencies are rewritten
     # to absolute store paths. A RUNPATH is not an option: patchelf 0.19 adds a
-    # segment for it and the Nuitka runtime then segfaults parsing itself.
+    # segment for it and the PyInstaller runtime then segfaults parsing itself.
     patchelf \
       --set-interpreter ${stdenv.cc.bintools.dynamicLinker} \
       --replace-needed libz.so.1 ${lib.getLib zlib}/lib/libz.so.1 \

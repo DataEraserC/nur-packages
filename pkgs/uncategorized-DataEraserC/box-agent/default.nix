@@ -90,7 +90,8 @@ python3Packages.buildPythonApplication (finalAttrs: {
     websockets_15
   ];
 
-  # The packaged desktop runtime is a Nuitka binary; this is the source build.
+  # The packaged desktop runtime is a PyInstaller binary; this is the source
+  # build.
   pythonImportsCheck = [ "box_agent" ];
 
   passthru.updateScript = nix-update-script { extraArgs = [ "--version=unstable" ]; };

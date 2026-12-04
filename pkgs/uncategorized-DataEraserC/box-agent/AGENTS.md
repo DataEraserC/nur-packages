@@ -4,7 +4,7 @@
 
 ## 为什么不复用 xiaohuanxiong-box-agent
 
-`xiaohuanxiong-box-agent` 从桌面端 `.deb` 抽出的是厂商自行打包的 Nuitka 二进制（unfree），快照日期为 2026-11-09；本包从源码构建，便于独立升级和审计。两者同属 1.0.0，但不是逐字节一致。
+`xiaohuanxiong-box-agent` 从桌面端 `.deb` 抽出的是厂商自行打包的 PyInstaller 二进制（unfree），快照日期为 2026-11-09；本包从源码构建，便于独立升级和审计。两者同属 1.0.0，但不是逐字节一致。
 
 ## 依赖 pin
 
