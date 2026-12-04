@@ -111,6 +111,7 @@ func newProxyState(out io.Writer, resumeID string, models *modelStore) *proxySta
 
 func serve(real, configDir string) error {
 	cmd := exec.Command(real)
+	cmd.Env = hostRuntimeEnv(os.Environ())
 	cmd.Stderr = os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdin, err := cmd.StdinPipe()

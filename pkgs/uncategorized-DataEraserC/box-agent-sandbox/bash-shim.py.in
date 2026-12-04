@@ -1,0 +1,34 @@
+#!@python@
+# Login shell for sessions of the frozen vendor runtime.
+#
+# Box-Agent's bash tool runs $SHELL when it names bash, so the bridge points
+# SHELL here. The runtime's PyInstaller bootloader puts its bundle directory
+# first on LD_LIBRARY_PATH for every child process, which breaks nix, node and
+# Python's pyexpat in the session; drop the entry, then hand over to the real
+# bash further down PATH. Python rather than bash on purpose: a bash shim
+# would itself start under the leak and print the readline warning.
+import os
+import sys
+
+VENDOR_BUNDLE = "/box-agent-runtime/bin/_internal"
+
+entries = [
+    entry
+    for entry in os.environ.get("LD_LIBRARY_PATH", "").split(os.pathsep)
+    if entry and not entry.endswith(VENDOR_BUNDLE)
+]
+if entries:
+    os.environ["LD_LIBRARY_PATH"] = os.pathsep.join(entries)
+else:
+    os.environ.pop("LD_LIBRARY_PATH", None)
+
+own = os.path.dirname(os.path.realpath(__file__))
+for directory in os.environ.get("PATH", "").split(os.pathsep):
+    candidate = os.path.join(directory, "bash")
+    if (
+        directory
+        and os.path.realpath(directory) != own
+        and os.access(candidate, os.X_OK)
+    ):
+        os.execv(candidate, ["bash", *sys.argv[1:]])
+sys.exit("box-agent-sandbox: no bash found on PATH after the shell shim")

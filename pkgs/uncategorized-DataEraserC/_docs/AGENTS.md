@@ -82,6 +82,10 @@
 
 - **`subPackages` 会把 `go test` 限制在这些子包上，`internal/` 的测试被静默跳过**：nixpkgs `buildGoModule` 的 `getGoDirs` 在 `subPackages` 非空时只为列出的包执行 `go build`/`go test`（`pkgs/build-support/go/module.nix`），不设时才用 `find` 遍历所有带测试文件的目录。只有单个 main 包的项目不要设 `subPackages`——`go install` 本来就只会把 main 包放进 `$out/bin`，而不设时 checkPhase 能覆盖全部单测（xiaohuanxiong2api 实例：设 `subPackages = [ "cmd/xhx2api" ]` 时 checkPhase 只有 `? xhx2api/cmd/xhx2api [no test files]`，去掉后 5 个 internal 包全部 `ok`）
 
+## Box-Agent 家族（xiaohuanxiong / xiaohuanxiong-box-agent / box-agent / 两个 ACP 桥）
+
+- **升级 `xiaohuanxiong` 或 `box-agent` 前，先确认 `box-agent-sandbox` 的两个前提仍成立**：运行时声明 `external_python_sandbox`、把 `execute_code` 的内核交给宿主（`xiaohuanxiong-acp` 与 `box-agent-acp` 经 ldflags 引用 `box-agent-sandbox` 来满足），且冻结版的引导程序会改写子进程的 `LD_LIBRARY_PATH`。前提变了就删对应的一半，见 [`../box-agent-sandbox/AGENTS.md`](../box-agent-sandbox/AGENTS.md)。
+
 ## Fork 特有规则（下游对上游 AGENTS.md 的差异）
 
 以下规则仅适用于本 DataEraserC fork，不适用于上游 xddxdd/nur-packages。根目录 `AGENTS.md` 中对应位置已替换为指向本文件的引用。

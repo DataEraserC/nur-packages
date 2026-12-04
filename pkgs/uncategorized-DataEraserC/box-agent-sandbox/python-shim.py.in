@@ -1,0 +1,40 @@
+#!@python@
+# Hand over to the sandbox interpreter with a library path that works on NixOS.
+#
+# The runtime starts this interpreter as a child of a frozen vendor binary
+# whose PyInstaller bootloader puts its own bundle directory first on
+# LD_LIBRARY_PATH. The bundle's libstdc++ / libexpat then shadow the Nix
+# store and numpy, pyzmq, pyexpat, ... stop importing. Drop that entry and
+# keep the rest.
+#
+# Wheels that execute_code installs later are manylinux builds that expect a
+# C++ runtime on the loader path, so Nix's own goes last: the caller's entries
+# still win, and the Nix-built packages resolve to the same store path.
+#
+# The store is read-only, so pip refuses to install into this interpreter.
+# execute_code works around that with `pip install --target` into
+# $BOX_AGENT_HOME/runtime-packages, but only puts that directory on the
+# kernel's path when it already exists at kernel start. Create it up front so
+# a package installed mid-session imports right away, and point `%pip
+# install` at the same place.
+import os
+import sys
+
+PYTHON = "@python@"
+CXX_RUNTIME = "@cxxRuntime@"
+VENDOR_BUNDLE = "/box-agent-runtime/bin/_internal"
+
+if os.environ.get("BOX_AGENT_HOME"):
+    runtime_packages = os.path.join(os.environ["BOX_AGENT_HOME"], "runtime-packages")
+    os.makedirs(runtime_packages, exist_ok=True)
+    os.environ.setdefault("PIP_TARGET", runtime_packages)
+
+entries = [
+    entry
+    for entry in os.environ.get("LD_LIBRARY_PATH", "").split(os.pathsep)
+    if entry and not entry.endswith(VENDOR_BUNDLE)
+]
+if CXX_RUNTIME not in entries:
+    entries.append(CXX_RUNTIME)
+os.environ["LD_LIBRARY_PATH"] = os.pathsep.join(entries)
+os.execv(PYTHON, [PYTHON, *sys.argv[1:]])

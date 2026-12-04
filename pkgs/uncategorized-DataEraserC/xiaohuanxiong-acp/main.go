@@ -10,9 +10,11 @@ import (
 )
 
 var (
-	version         = "dev"
-	defaultBoxAgent string
-	defaultMartty   string
+	version              = "dev"
+	defaultBoxAgent      string
+	defaultMartty        string
+	defaultSandboxPython string
+	defaultShell         string
 )
 
 const defaultConfig = `api_key: "box-agent-no-auth"
@@ -309,6 +311,44 @@ func withEnv(env []string, key, value string) []string {
 		}
 	}
 	return append(out, prefix+value)
+}
+
+func getenv(env []string, key string) string {
+	prefix := key + "="
+	for _, item := range env {
+		if strings.HasPrefix(item, prefix) {
+			return strings.TrimPrefix(item, prefix)
+		}
+	}
+	return ""
+}
+
+// hostRuntimeEnv returns env with the runtime a Box-Agent host must supply.
+// The desktop client hands the runtime a standalone Python for execute_code
+// (BOX_AGENT_SANDBOX_PYTHON); without it the frozen runtime falls back to an
+// in-process kernel it does not bundle. That runtime's bootloader also puts
+// its bundle directory first on LD_LIBRARY_PATH for every child process, so
+// its sessions get a login shell that drops the entry again; the source build
+// leaks nothing and configures no shell. A setting the caller already made
+// wins.
+func hostRuntimeEnv(env []string) []string {
+	if defaultSandboxPython != "" && getenv(env, "BOX_AGENT_SANDBOX_PYTHON") == "" && getenv(env, "BOX_AGENT_BUNDLED_PYTHON") == "" {
+		env = withEnv(env, "BOX_AGENT_SANDBOX_PYTHON", defaultSandboxPython)
+	}
+	if defaultShell != "" {
+		// The bash tool runs $SHELL when it names bash, otherwise `bash` from PATH.
+		shell := getenv(env, "SHELL")
+		if shell == "" || filepath.Base(shell) == "bash" {
+			env = withEnv(env, "SHELL", defaultShell)
+		} else {
+			path := getenv(env, "PATH")
+			if path != "" {
+				path = string(os.PathListSeparator) + path
+			}
+			env = withEnv(env, "PATH", filepath.Dir(defaultShell)+path)
+		}
+	}
+	return env
 }
 
 func serveACP(state localState, resumeID string, args []string) error {

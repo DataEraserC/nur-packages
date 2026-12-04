@@ -4,6 +4,7 @@
   box-agent,
   martty,
   versionCheckHook,
+  box-agent-sandbox,
 }:
 buildGoModule (finalAttrs: {
   pname = "box-agent-acp";
@@ -22,6 +23,8 @@ buildGoModule (finalAttrs: {
     "-X main.version=${finalAttrs.version}"
     "-X main.defaultBoxAgent=${lib.getExe box-agent}"
     "-X main.defaultMartty=${lib.getExe martty}"
+    # Box-Agent's host contract: the managed Python execute_code runs in.
+    "-X main.defaultSandboxPython=${box-agent-sandbox}/bin/python"
   ];
 
   doCheck = true;
@@ -44,11 +47,20 @@ buildGoModule (finalAttrs: {
     test -L $out/bin/box-agent-acp-resume
     test "$(readlink $out/bin/box-agent-acp-resume)" = box-agent-acp
     test "$(od -An -tx1 -N4 $out/bin/box-agent-acp | tr -d ' \n')" = 7f454c46
+    # The sandbox interpreter must carry the modules execute_code probes for.
+    ${box-agent-sandbox}/bin/python -c 'import ipykernel_launcher, numpy, pandas, sklearn, pypdf'
     test "$(env -u BOX_AGENT_ACP_REAL -u BOX_AGENT_ACP_MARTTY $out/bin/box-agent-acp --version)" = "box-agent-acp ${finalAttrs.version}"
   '';
 
   passthru = {
-    inherit box-agent martty;
+    inherit box-agent martty box-agent-sandbox;
+    aiProvenance = [
+      {
+        agent = "zcode";
+        model = "glm-5.4";
+        involvement = "assisted";
+      }
+    ];
   };
 
   meta = {

@@ -62,7 +62,7 @@ Or, use variables from this repository in case I change them:
 ## Packages
 
 <details>
-<summary>Package set: (Uncategorized) (384 packages)</summary>
+<summary>Package set: (Uncategorized) (385 packages)</summary>
 
 | State | Path | Name | Version | Description |
 | ----- | ---- | ---- | ------- | ----------- |
@@ -99,6 +99,7 @@ Or, use variables from this repository in case I change them:
 |  | `bnxtnvm` | [bnxtnvm](https://resource.fs.com/mall/resource/broadcom-ethernet-network-adapter-user-manual.pdf) | 222.0.144.0 | Broadcom BNXTNVM utility |
 |  | `box-agent` | [box-agent](https://github.com/Raccoon-Office/Box-Agent) | 0.9.8 | AI agent framework with ACP stdio server, Jupyter sandbox and MCP tools |
 |  | `box-agent-acp` | [box-agent-acp](https://github.com/Raccoon-Office/Box-Agent) | 1.0.0-unstable-2026-12-04 | Headless ACP bridge and login wrapper for the open-source Box-Agent |
+|  | `box-agent-sandbox` | [box-agent-sandbox](https://github.com/DataEraserC/nur-packages) | 1.0.0 | Managed Python and login shell the Box-Agent runtime expects from its host |
 | `x86_64-linux` | `bqqnt` | [bqqnt](https://im.qq.com/index/) | 0.5.10 | Desktop client for QQ on Linux with bstar |
 |  | `browser-control-mcp` | [browser-control-mcp](https://github.com/eyalzh/browser-control-mcp) | 1.5.2 | MCP server paired with a browser extension that enables AI agents to control the user's browser |
 | `x86_64-linux` | `browser4` | [browser4](https://github.com/platonai/Browser4) | 4.17.3 | MCP-driven browser automation toolkit pairing a Rust command-line client with a Java automation server |
@@ -1739,7 +1740,7 @@ Or, use variables from this repository in case I change them:
 </details>
 
 <details>
-<summary>Package set: uncategorized-DataEraserC (136 packages)</summary>
+<summary>Package set: uncategorized-DataEraserC (137 packages)</summary>
 
 | State | Path | Name | Version | Description |
 | ----- | ---- | ---- | ------- | ----------- |
@@ -1758,6 +1759,7 @@ Or, use variables from this repository in case I change them:
 | `x86_64-linux` | `uncategorized-DataEraserC.aw88399-legion-firmware` | [aw88399-legion-firmware](https://github.com/nadimkobeissi/16iax10h-linux-sound-saga) | 0-unstable-2026-11-16 | Firmware for aw88399 audio codec on Lenovo Legion laptops |
 |  | `uncategorized-DataEraserC.box-agent` | [box-agent](https://github.com/Raccoon-Office/Box-Agent) | 0.9.8 | AI agent framework with ACP stdio server, Jupyter sandbox and MCP tools |
 |  | `uncategorized-DataEraserC.box-agent-acp` | [box-agent-acp](https://github.com/Raccoon-Office/Box-Agent) | 1.0.0-unstable-2026-12-04 | Headless ACP bridge and login wrapper for the open-source Box-Agent |
+|  | `uncategorized-DataEraserC.box-agent-sandbox` | [box-agent-sandbox](https://github.com/DataEraserC/nur-packages) | 1.0.0 | Managed Python and login shell the Box-Agent runtime expects from its host |
 | `x86_64-linux` | `uncategorized-DataEraserC.bqqnt` | [bqqnt](https://im.qq.com/index/) | 0.5.10 | Desktop client for QQ on Linux with bstar |
 | `x86_64-linux` | `uncategorized-DataEraserC.browser4` | [browser4](https://github.com/platonai/Browser4) | 4.17.3 | MCP-driven browser automation toolkit pairing a Rust command-line client with a Java automation server |
 | `x86_64-linux` | `uncategorized-DataEraserC.browser4-unwrapped` | [browser4-unwrapped](https://github.com/platonai/Browser4) | 4.17.3 | MCP-driven browser automation toolkit pairing a Rust command-line client with a Java automation server (unwrapped) |
