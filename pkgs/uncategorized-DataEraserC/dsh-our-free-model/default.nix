@@ -77,8 +77,13 @@ else
               --replace-fail "  ['legacy-upgrade', 'legacy-upgrade-test.mjs', mode === 'contributor' ? [] : ['--production']],
       " ""
 
-            substituteInPlace scripts/forward-test.mjs \
-              --replace-fail "resolveLoopbackBind('example.com'), /loopback/" "resolveLoopbackBind('example.com'), /loopback|could not resolve/"
+            # 2.9.3 rewrote the sandbox-DNS assertion to a stub lookup with an
+            # example.invalid host, so no real DNS runs and the offline relaxation
+            # is no longer needed; apply it only while the old anchor exists.
+            if grep -qF "resolveLoopbackBind('example.com'), /loopback/" scripts/forward-test.mjs; then
+              substituteInPlace scripts/forward-test.mjs \
+                --replace-fail "resolveLoopbackBind('example.com'), /loopback/" "resolveLoopbackBind('example.com'), /loopback|could not resolve/"
+            fi
             substituteInPlace scripts/standalone-login-terminal-test.mjs \
               --replace-fail "/usr/bin/printf '%s" "printf '%s"
     '';
@@ -86,6 +91,13 @@ else
     checkPhase = ''
       runHook preCheck
       git init -q
+      # 2.9.3's release-package suite cross-checks `git ls-files` against the
+      # package.json release whitelist; the fetched tree has no index, so stage
+      # exactly those entries (byte-identical to the disk selection).
+      if grep -qF "['release-package', 'release-package-test.mjs', []]," scripts/test-all.mjs; then
+        jq -r '.files[]' package.json | { echo package.json; cat; } |
+          while IFS= read -r entry; do git add -- "$entry"; done
+      fi
       # Point the browser suites at the no-browser stub and keep their real
       # output, so the SKIP lines below quote what actually happened.
       export OFM_PLAYWRIGHT_MODULE=${noBrowserPlaywright}

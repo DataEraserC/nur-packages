@@ -88,8 +88,13 @@ stdenv.mkDerivation (finalAttrs: {
           --replace-fail "  ['legacy-upgrade', 'legacy-upgrade-test.mjs', mode === 'contributor' ? [] : ['--production']],
     " ""
 
-        substituteInPlace scripts/forward-test.mjs \
-          --replace-fail "resolveLoopbackBind('example.com'), /loopback/" "resolveLoopbackBind('example.com'), /loopback|could not resolve/"
+        # 2.9.3 rewrote the sandbox-DNS assertion to a stub lookup with an
+        # example.invalid host, so no real DNS runs and the offline relaxation
+        # is no longer needed; apply it only while the old anchor exists.
+        if grep -qF "resolveLoopbackBind('example.com'), /loopback/" scripts/forward-test.mjs; then
+          substituteInPlace scripts/forward-test.mjs \
+            --replace-fail "resolveLoopbackBind('example.com'), /loopback/" "resolveLoopbackBind('example.com'), /loopback|could not resolve/"
+        fi
         substituteInPlace scripts/standalone-login-terminal-test.mjs \
           --replace-fail "/usr/bin/printf '%s" "printf '%s"
   '';
@@ -99,6 +104,13 @@ stdenv.mkDerivation (finalAttrs: {
   checkPhase = ''
     runHook preCheck
     git init -q
+    # 2.9.3's release-package suite cross-checks `git ls-files` against the
+    # package.json release whitelist; the fetched tree has no index, so stage
+    # exactly those entries (120 files, byte-identical to the disk selection).
+    if grep -qF "['release-package', 'release-package-test.mjs', []]," scripts/test-all.mjs; then
+      jq -r '.files[]' package.json | { echo package.json; cat; } |
+        while IFS= read -r entry; do git add -- "$entry"; done
+    fi
     # Point the browser suites at the no-browser stub (see noBrowserPlaywright
     # above) and keep their real output, so the SKIP lines below quote what
     # actually happened.
@@ -161,6 +173,32 @@ stdenv.mkDerivation (finalAttrs: {
     test -f $packageDir/packages/standalone/web/index.html
     test -f $packageDir/vendor/channel-pack/qoder-auth-wasm.wasm
     jq -r --arg dir "$packageDir/" '.files[] | "\(.sha256)  \($dir)\(.path)"' catalog/integrity.json | sha256sum --check --strict -
+
+    # 2.9.3's artifact/native-bundle verifiers refuse hardlinked inputs
+    # (nlink === 1) before checking any digest, while Nix store
+    # auto-optimisation hardlinks identical files across store paths — and
+    # re-links them at registration time, after any postInstall unlink pass —
+    # so even `--help` died with ARTIFACT_VERIFIER_FILE_UNSAFE. Relax only the
+    # hardlink-count heuristic on the installed copy, after the sha256 gate:
+    # a read-only store path cannot satisfy that TOCTOU heuristic anyway, and
+    # the symlink, size and digest protections all remain in force. The
+    # pristine tree and every gate reading it stay untouched; none of these
+    # four code files is hashed by the consumer lock (which covers data files
+    # only). The nlink !== 1 guards elsewhere protect writable user-data
+    # trees, where nlink = 1 holds, and are deliberately left alone. dist
+    # chunk names embed a content hash, so the occurrence assertions turn any
+    # upstream rebundle into an explicit build error instead of silent drift.
+    for verifier in \
+      src/plugin-platform/artifacts/index.mjs \
+      src/plugin-platform/production-bundle.mjs \
+      src/plugin-platform/dist/chunk-5MEGDD5J.mjs \
+      src/plugin-platform/dist/host.mjs; do
+      if [ "$(grep -oF '.nlink === 1' $packageDir/$verifier | wc -l)" -ne 1 ]; then
+        echo "dsh-our-free-model-standalone: nlink guard anchor missing or ambiguous in $verifier" >&2
+        exit 1
+      fi
+      substituteInPlace $packageDir/$verifier --replace-fail '.nlink === 1' '.nlink >= 1'
+    done
   '';
 
   doInstallCheck = true;
