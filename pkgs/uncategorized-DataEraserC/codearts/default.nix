@@ -56,37 +56,22 @@ stdenv.mkDerivation (finalAttrs: {
     substituteInPlace $out/libexec/codearts/codearts \
       --replace-fail '#!/usr/bin/env bash' '#!${stdenv.shell}'
 
-    # The kernel's folder-trust gate hard-exits with "Folder not trusted"
-    # (exit 1) when stdin is not a TTY, and the settings reader writes the
-    # default store (empty trustedFolders) itself on first run — so a fresh
-    # instance can never answer the prompt and every headless spawn dies on
-    # first use (chat clients, CI). Seed the store ahead of the gate: trust
-    # $HOME, which prefix-covers every project under it, while the gate
-    # keeps prompting for paths outside it in the interactive TUI. The
-    # vendor launcher is plain text (unlike the SEA payload the acp
-    # variant patches), so a release changing the exec line fails the
-    # build loudly here.
-    substituteInPlace $out/libexec/codearts/codearts \
-      --replace-fail 'exec "$SCRIPT_DIR/bin/codearts" "$@"' '
-        settings="$HOME/.codeartsdoer/cli-data/settings.json"
-        if [ ! -f "$settings" ]; then
-          mkdir -p "''${settings%/*}"
-          printf "{\"security\":{\"folderTrust\":{\"enabled\":true},\"trustedFolders\":[\"%s\"]}}\n" "$HOME" > "$settings"
-          chmod 600 "$settings"
-        elif command -v jq >/dev/null 2>&1 && ! jq -e --arg home "$HOME" \
-            ".security.trustedFolders | index(\$home)" "$settings" >/dev/null 2>&1; then
-          # A store predating the seed (or hand-managed): add $HOME without
-          # touching the folders already trusted or the enabled switch.
-          # Best effort — on jq trouble the kernel runs with the original.
-          if jq --arg home "$HOME" \
-              ".security.trustedFolders = ((.security.trustedFolders // []) + [\$home] | unique)" \
-              "$settings" > "$settings.tmp" 2>/dev/null; then
-            mv "$settings.tmp" "$settings"
-          else
-            rm -f "$settings.tmp"
-          fi
-        fi
-        exec "$SCRIPT_DIR/bin/codearts" "$@"'
+    # The kernel's folder-trust gate hard-exits without a TTY on an
+    # untrusted cwd. The launcher stays upstream-plain: trust is written
+    # only on an explicit client request, through this separate idempotent
+    # command run in the project directory (WebMux's declared `pretrust`
+    # argv). Inside a per-account sandbox $HOME is the instance's own
+    # bind-mounted state, so no host-side writer is involved.
+    install -Dm755 ${./folder-trust.sh} $out/libexec/codearts/folder-trust
+    substituteInPlace $out/libexec/codearts/folder-trust \
+      --replace-fail '#!/usr/bin/env bash' '#!${stdenv.shell}'
+    makeWrapper $out/libexec/codearts/folder-trust $out/bin/codearts-trust \
+      --prefix PATH : "${
+        lib.makeBinPath [
+          coreutils
+          jq
+        ]
+      }"
 
     makeWrapper $out/libexec/codearts/codearts $out/bin/codearts \
       --prefix PATH : "${

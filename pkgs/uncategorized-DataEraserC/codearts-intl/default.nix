@@ -7,6 +7,7 @@
   bashInteractive,
   coreutils,
   git,
+  jq,
   ripgrep,
   versionCheckHook,
   writableTmpDirAsHomeHook,
@@ -54,6 +55,22 @@ stdenv.mkDerivation (finalAttrs: {
     chmod +x $out/libexec/codearts-intl/codearts
     substituteInPlace $out/libexec/codearts-intl/codearts \
       --replace-fail '#!/usr/bin/env bash' '#!${stdenv.shell}'
+
+    # Same request-driven trust command as the CN package (shared script):
+    # the launcher stays upstream-plain, and trust is written only when a
+    # client explicitly runs codearts-intl-trust in the project directory
+    # (WebMux's declared `pretrust` argv). Inside a per-account sandbox
+    # $HOME is the instance's own bind-mounted state.
+    install -Dm755 ${../codearts/folder-trust.sh} $out/libexec/codearts-intl/folder-trust
+    substituteInPlace $out/libexec/codearts-intl/folder-trust \
+      --replace-fail '#!/usr/bin/env bash' '#!${stdenv.shell}'
+    makeWrapper $out/libexec/codearts-intl/folder-trust $out/bin/codearts-intl-trust \
+      --prefix PATH : "${
+        lib.makeBinPath [
+          coreutils
+          jq
+        ]
+      }"
 
     makeWrapper $out/libexec/codearts-intl/codearts $out/bin/codearts-intl \
       --prefix PATH : "${
