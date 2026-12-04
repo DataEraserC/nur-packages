@@ -47,6 +47,12 @@ type proxyState struct {
 	sessionCtx    map[string]sessionContext
 	syntheticIDs  map[string]bool
 	toVendor      chan []byte
+
+	clientFormElicitation bool
+	prompts               map[string]*activePrompt
+	pendingPauses         map[string]*pauseRequest
+	elicitations          map[string]*elicitationWait
+	resumePrompts         map[string]string
 }
 
 func (s *proxyState) nextRequestID() string {
@@ -92,6 +98,10 @@ func newProxyState(out io.Writer, resumeID string, models *modelStore) *proxySta
 		sessionCtx:    map[string]sessionContext{},
 		syntheticIDs:  map[string]bool{},
 		toVendor:      make(chan []byte, 32),
+		prompts:       map[string]*activePrompt{},
+		pendingPauses: map[string]*pauseRequest{},
+		elicitations:  map[string]*elicitationWait{},
+		resumePrompts: map[string]string{},
 	}
 	if models != nil {
 		go models.models()
@@ -214,13 +224,37 @@ func (s *proxyState) interceptClient(line []byte) []byte {
 		Method string          `json:"method"`
 		Params json.RawMessage `json:"params"`
 	}
-	if json.Unmarshal(line, &msg) != nil || len(msg.ID) == 0 {
+	if json.Unmarshal(line, &msg) != nil {
+		return line
+	}
+	if msg.Method == "session/cancel" {
+		s.noteSessionCancel(msg.Params)
+		return line
+	}
+	if len(msg.ID) == 0 {
+		return line
+	}
+	if msg.Method == "" {
+		// A response to a bridge-initiated elicitation/create. It must not
+		// reach the runtime: the id belongs to the bridge, not the vendor.
+		var idText string
+		if json.Unmarshal(msg.ID, &idText) != nil {
+			idText = string(msg.ID)
+		}
+		if s.hasElicitation(idText) {
+			var frame map[string]json.RawMessage
+			if json.Unmarshal(line, &frame) == nil {
+				s.handleElicitationAnswer(idText, frame)
+			}
+			return nil
+		}
 		return line
 	}
 	switch msg.Method {
 	case "initialize":
 		s.mu.Lock()
 		s.initID = string(msg.ID)
+		s.clientFormElicitation = recordClientCapabilities(msg.Params)
 		s.mu.Unlock()
 		return line
 	case "session/list":
@@ -266,6 +300,10 @@ func (s *proxyState) interceptClient(line []byte) []byte {
 		}
 		return nil
 	case "session/prompt":
+		if !s.trackPrompt(msg.ID, msg.Params) {
+			_, _ = s.out.Write(errorAnswer(msg.ID, -32600, "session is waiting for user input"))
+			return nil
+		}
 		return s.injectBinding(line, msg.Params)
 	}
 	return line
@@ -542,10 +580,19 @@ func (s *proxyState) rewriteServer(line []byte) []byte {
 		if dropInternalToolUpdate(msg["params"]) {
 			return nil
 		}
+		if pause := extractPause(msg["params"], ""); pause != nil {
+			// Keep the tool card: its text is the readable fallback. The
+			// form opens when the runtime turn ends (holdOrReleasePrompt).
+			s.capturePause(pause)
+		}
 	}
 	id, ok := msg["id"]
 	if !ok {
 		return line
+	}
+	var idText string
+	if json.Unmarshal(id, &idText) != nil {
+		idText = string(id)
 	}
 
 	s.mu.Lock()
@@ -576,18 +623,55 @@ func (s *proxyState) rewriteServer(line []byte) []byte {
 	if method != "" {
 		delete(s.pending, string(id))
 	}
-	var idText string
-	if json.Unmarshal(id, &idText) != nil {
-		idText = string(id)
-	}
 	if s.syntheticIDs[idText] {
 		delete(s.syntheticIDs, idText)
+		sessionID, isResume := s.resumePrompts[idText]
+		delete(s.resumePrompts, idText)
+		var pause *pauseRequest
+		if isResume {
+			pause = s.pendingPauses[sessionID]
+			delete(s.pendingPauses, sessionID)
+		}
 		s.mu.Unlock()
+		if isResume {
+			s.finishResumePrompt(sessionID, msg, pause)
+		}
 		if os.Getenv("ACP_BRIDGE_DEBUG") != "" {
 			debugFrame("synthetic<-", line)
 		}
 		return nil
 	}
+	// A client session/prompt response may need to be held while a form
+	// elicitation resolves the runtime's structured pause.
+	var isPromptResponse, held bool
+	for _, prompt := range s.prompts {
+		if string(prompt.clientID) == string(id) {
+			isPromptResponse = true
+			held = prompt.held
+			break
+		}
+	}
+	s.mu.Unlock()
+	if isPromptResponse {
+		if held {
+			// The elicitation flow owns this prompt now; the final answer
+			// comes from releasePrompt after the user responds.
+			return nil
+		}
+		if _, hasResult := msg["result"]; hasResult {
+			return s.holdOrReleasePrompt(id, msg)
+		}
+		s.mu.Lock()
+		for sid, prompt := range s.prompts {
+			if string(prompt.clientID) == string(id) {
+				delete(s.prompts, sid)
+				delete(s.pendingPauses, sid)
+			}
+		}
+		s.mu.Unlock()
+		return line
+	}
+	s.mu.Lock()
 	rawParams := s.pendingParams[string(id)]
 	delete(s.pendingParams, string(id))
 	s.mu.Unlock()
