@@ -8,6 +8,7 @@
   coreutils,
   git,
   jq,
+  python3,
   ripgrep,
   versionCheckHook,
   writableTmpDirAsHomeHook,
@@ -17,6 +18,11 @@ let
   source =
     release.${stdenv.hostPlatform.system}
       or (throw "codearts: unsupported platform ${stdenv.hostPlatform.system}");
+  # Where the sandbox runner finds the C++ runtime it is linked against.
+  runnerRunpath = lib.makeLibraryPath [
+    stdenv.cc.cc.lib
+    stdenv.cc.cc.libgcc
+  ];
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "codearts";
@@ -38,6 +44,7 @@ stdenv.mkDerivation (finalAttrs: {
   nativeBuildInputs = [
     autoPatchelfHook
     makeWrapper
+    python3
   ];
 
   nativeInstallCheckInputs = [
@@ -47,6 +54,21 @@ stdenv.mkDerivation (finalAttrs: {
   doInstallCheck = true;
   versionCheckKeepEnvironment = "HOME";
 
+  # Only the kernel goes through autoPatchelf: it moves what it patches, and
+  # the sandbox runner has to keep its layout (see sandbox-toolset.py). bwrap
+  # is static.
+  dontAutoPatchelf = true;
+
+  postFixup = ''
+    autoPatchelf $out/libexec/codearts/bin
+    python3 ${./sandbox-toolset.py} link $out/libexec/codearts/sandbox-toolset/*/linux_sandbox \
+      ${stdenv.cc.bintools.dynamicLinker} ${runnerRunpath}
+  '';
+
+  postInstallCheck = ''
+    python3 ${./sandbox-toolset.py} check $out/libexec/codearts/sandbox-toolset
+  '';
+
   installPhase = ''
     runHook preInstall
 
@@ -55,6 +77,13 @@ stdenv.mkDerivation (finalAttrs: {
     chmod +x $out/libexec/codearts/codearts
     substituteInPlace $out/libexec/codearts/codearts \
       --replace-fail '#!/usr/bin/env bash' '#!${stdenv.shell}'
+
+    # The bash tool runs every command through a sandbox runner that the
+    # kernel otherwise extracts on first start from its own payload: a
+    # Node.js binary whose /lib64 interpreter cannot start on NixOS, so
+    # each bash call came back empty. Ship a patched copy and point the
+    # kernel at it with the variable its sandbox manager reads first.
+    python3 ${./sandbox-toolset.py} extract agentkernel $out/libexec/codearts/sandbox-toolset
 
     # The kernel's folder-trust gate hard-exits without a TTY on an
     # untrusted cwd. The launcher stays upstream-plain: trust is written
@@ -74,6 +103,7 @@ stdenv.mkDerivation (finalAttrs: {
       }"
 
     makeWrapper $out/libexec/codearts/codearts $out/bin/codearts \
+      --set-default TOOLSET_DLL_ROOT_PATH $out/libexec/codearts/sandbox-toolset \
       --prefix PATH : "${
         lib.makeBinPath [
           bashInteractive
@@ -93,6 +123,11 @@ stdenv.mkDerivation (finalAttrs: {
       {
         agent = "dsh";
         model = "deepseek-v4-flash";
+        involvement = "authored";
+      }
+      {
+        agent = "zcode";
+        model = "glm-5.4";
         involvement = "authored";
       }
     ];

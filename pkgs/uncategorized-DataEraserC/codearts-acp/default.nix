@@ -1,5 +1,4 @@
 {
-  python3,
   codearts,
 }:
 (codearts.overrideAttrs (old: {
@@ -12,8 +11,6 @@
   # (all rely on the Bun SEA payload being plaintext and position-indexed, so
   # every edit must be equal-length and fails loudly when its literal changes
   # upstream).
-  nativeBuildInputs = old.nativeBuildInputs ++ [ python3 ];
-
   postPatch = ''
     python3 ${./strip-acp-blacklist.py} agentkernel
     python3 ${./patch-acp-auth-gate.py} agentkernel

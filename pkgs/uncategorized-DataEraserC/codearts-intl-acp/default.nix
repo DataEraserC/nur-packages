@@ -1,5 +1,4 @@
 {
-  python3,
   codearts-intl,
 }:
 (codearts-intl.overrideAttrs (old: {
@@ -10,8 +9,6 @@
   # ACP session/close from deleting the session; the Bun SEA payload is
   # plaintext and position-indexed, so every edit must be equal-length and
   # fails loudly when its literal changes upstream.
-  nativeBuildInputs = old.nativeBuildInputs ++ [ python3 ];
-
   postPatch = ''
     python3 ${../codearts-acp/strip-acp-blacklist.py} agentkernel
     python3 ${../codearts-acp/patch-acp-auth-gate.py} agentkernel

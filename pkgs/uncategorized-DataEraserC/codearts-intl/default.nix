@@ -8,6 +8,7 @@
   coreutils,
   git,
   jq,
+  python3,
   ripgrep,
   versionCheckHook,
   writableTmpDirAsHomeHook,
@@ -17,6 +18,11 @@ let
   source =
     release.${stdenv.hostPlatform.system}
       or (throw "codearts-intl: unsupported platform ${stdenv.hostPlatform.system}");
+  # Where the sandbox runner finds the C++ runtime it is linked against.
+  runnerRunpath = lib.makeLibraryPath [
+    stdenv.cc.cc.lib
+    stdenv.cc.cc.libgcc
+  ];
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "codearts-intl";
@@ -38,6 +44,7 @@ stdenv.mkDerivation (finalAttrs: {
   nativeBuildInputs = [
     autoPatchelfHook
     makeWrapper
+    python3
   ];
 
   nativeInstallCheckInputs = [
@@ -47,6 +54,21 @@ stdenv.mkDerivation (finalAttrs: {
   doInstallCheck = true;
   versionCheckKeepEnvironment = "HOME";
 
+  # Only the kernel goes through autoPatchelf: it moves what it patches, and
+  # the sandbox runner has to keep its layout (see sandbox-toolset.py). bwrap
+  # is static.
+  dontAutoPatchelf = true;
+
+  postFixup = ''
+    autoPatchelf $out/libexec/codearts-intl/bin
+    python3 ${../codearts/sandbox-toolset.py} link $out/libexec/codearts-intl/sandbox-toolset/*/linux_sandbox \
+      ${stdenv.cc.bintools.dynamicLinker} ${runnerRunpath}
+  '';
+
+  postInstallCheck = ''
+    python3 ${../codearts/sandbox-toolset.py} check $out/libexec/codearts-intl/sandbox-toolset
+  '';
+
   installPhase = ''
     runHook preInstall
 
@@ -55,6 +77,12 @@ stdenv.mkDerivation (finalAttrs: {
     chmod +x $out/libexec/codearts-intl/codearts
     substituteInPlace $out/libexec/codearts-intl/codearts \
       --replace-fail '#!/usr/bin/env bash' '#!${stdenv.shell}'
+
+    # Same sandbox runner as the CN package (shared script): the bash tool
+    # runs every command through a runner the kernel otherwise extracts on
+    # first start from its own payload, a Node.js binary whose /lib64
+    # interpreter cannot start on NixOS.
+    python3 ${../codearts/sandbox-toolset.py} extract agentkernel $out/libexec/codearts-intl/sandbox-toolset
 
     # Same request-driven trust command as the CN package (shared script):
     # the launcher stays upstream-plain, and trust is written only when a
@@ -73,6 +101,7 @@ stdenv.mkDerivation (finalAttrs: {
       }"
 
     makeWrapper $out/libexec/codearts-intl/codearts $out/bin/codearts-intl \
+      --set-default TOOLSET_DLL_ROOT_PATH $out/libexec/codearts-intl/sandbox-toolset \
       --prefix PATH : "${
         lib.makeBinPath [
           bashInteractive
@@ -91,6 +120,11 @@ stdenv.mkDerivation (finalAttrs: {
       {
         agent = "dsh";
         model = "deepseek-v4-flash";
+        involvement = "authored";
+      }
+      {
+        agent = "zcode";
+        model = "glm-5.4";
         involvement = "authored";
       }
     ];
