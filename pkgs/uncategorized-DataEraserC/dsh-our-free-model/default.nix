@@ -153,6 +153,30 @@ else
             test -f $packageDir/cordis.patch.yml
             jq -r --arg dir "$packageDir/" '.files[] | "\(.sha256)  \($dir)\(.path)"' catalog/integrity.json | sha256sum --check --strict -
 
+            # 2.9.3's artifact/native-bundle verifiers refuse hardlinked inputs
+            # (nlink === 1) before checking any digest, while Nix store
+            # auto-optimisation hardlinks identical files across store paths —
+            # and re-links them at registration time, after any postInstall
+            # unlink pass — so dsh drops the bundle at import with
+            # ARTIFACT_VERIFIER_FILE_UNSAFE. Relax only the hardlink-count
+            # heuristic on the installed copy, after the sha256 gate: a
+            # read-only store path cannot satisfy that TOCTOU heuristic
+            # anyway, and the symlink, size and digest protections all remain
+            # in force. Only the dist copies ship in this package; the
+            # nlink !== 1 guards elsewhere protect writable user-data trees,
+            # where nlink = 1 holds, and are deliberately left alone. The
+            # chunk name embeds a content hash, so the occurrence assertion
+            # turns any upstream rebundle into an explicit build error.
+            for verifier in \
+              src/plugin-platform/dist/chunk-5MEGDD5J.mjs \
+              src/plugin-platform/dist/host.mjs; do
+              if [ "$(grep -oF '.nlink === 1' $packageDir/$verifier | wc -l)" -ne 1 ]; then
+                echo "dsh-our-free-model: nlink guard anchor missing or ambiguous in $verifier" >&2
+                exit 1
+              fi
+              substituteInPlace $packageDir/$verifier --replace-fail '.nlink === 1' '.nlink >= 1'
+            done
+
             # The sealed EAC lane unlocks only for the profile names src/vault.js
             # hardcodes (`web`, `web-desktop`, `desktop`), so a custom web profile
             # (e.g. `nix-web-qq`) sees a dark lane and the EAC roster never loads.
