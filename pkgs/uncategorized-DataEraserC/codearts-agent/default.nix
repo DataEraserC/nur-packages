@@ -8,19 +8,19 @@
   versionCheckHook,
 }:
 let
-  version = "26.11.200";
-  commit = "a26dc34";
+  version = "26.11.400";
+  commit = "6a3edb4";
   baseUrl = "https://codearts-agent-obs-cdn.huaweicloud.com/codearts/ai/latest";
   src =
     if stdenv.hostPlatform.isAarch64 then
       fetchurl {
         url = "${baseUrl}/codearts-agent-linux-arm64-${version}-${commit}.deb";
-        hash = "sha256-PA+Acl8pzEqm+eQ67dVSd1jjft+D+ZIuinlzGaYxMWk=";
+        hash = "sha256-lsng8V4VYMP1RPwubocGR06/BPeLPQ4vMn3RmgBkKkc=";
       }
     else
       fetchurl {
         url = "${baseUrl}/codearts-agent-linux-x64-${version}-${commit}.deb";
-        hash = "sha256-PRQlaT6KBFefN50veaN0iaSgv+LKd85KexJrDkQpKEs=";
+        hash = "sha256-+h0UtLWUnk3jqbtth3h+0gRinhfcn7Q1QRwysFdfKIs=";
       };
 in
 (buildVscode {

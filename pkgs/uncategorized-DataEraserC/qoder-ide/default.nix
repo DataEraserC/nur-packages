@@ -1,9 +1,9 @@
 { callPackage, ... }:
 (callPackage ../qoder-common.nix { }) {
   pname = "qoder-ide";
-  version = "1.42.2-1796087798";
+  version = "1.43.0-1796286406";
   url = "https://download.qoder.com/release/latest/qoder-ide_amd64.deb";
-  hash = "sha256-8Tzaodqmpff7x6+4Kq9uzKMERoeQNdB1O5iCjVLXkOc=";
+  hash = "sha256-wDWNRbuLlDso12WfVGF78TupqdKSsnfORVqJ5gCRrFw=";
   appDir = "qoder-ide";
   executable = "qoder-ide";
   desktopName = "qoder-ide.desktop";

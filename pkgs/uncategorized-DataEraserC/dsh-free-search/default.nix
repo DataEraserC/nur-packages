@@ -16,13 +16,13 @@ if inputs == null then
 else
   dshPkgs.dsh.buildDshBundle.fromPnpmWorkspace (finalAttrs: {
     pname = "dsh-free-search";
-    version = "0.9.96";
+    version = "0.9.99";
 
     src = fetchFromGitHub {
       owner = "DDDMUC";
       repo = "dsh-free-search";
       tag = "v${finalAttrs.version}";
-      hash = "sha256-RzXEgN1IwuT1ZhXHYvzNJbEnlQKGkn1TShUrQSrQVvc=";
+      hash = "sha256-Trj4Z71Yj+b0XnU7AxygzoXPmWRNHxYVpYVH8A/GVDQ=";
     };
 
     deployPackage = "dsh-free-search";

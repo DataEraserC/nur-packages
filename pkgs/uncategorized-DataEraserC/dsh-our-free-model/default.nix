@@ -44,16 +44,16 @@ if inputs == null then
 else
   dshPkgs.dsh.buildDshBundle (finalAttrs: {
     pname = "dsh-our-free-model";
-    version = "2.9.2-macos-unofficial";
+    version = "2.9.3";
 
     src = fetchFromGitHub {
       owner = "Ebony-Vinyl";
       repo = "dsh-our-free-model";
       rev = "v${finalAttrs.version}";
-      hash = "sha256-zT0kOm66Sjg1l6s81va1T0q+ze77+H4CTPpWaW3FJK8=";
+      hash = "sha256-ahtRLMsLeJlOJbyYJaOt0DtdKDtXXfgUKfzLwJNKnZU=";
     };
 
-    npmDepsHash = "sha256-/tR9acu3ZNhwbKfOxdo0CLeFiuwpKfJL6bSUz9d6W94=";
+    npmDepsHash = "sha256-hBewiDz9XlbVJEKZYAiaH+McVa5sazaA8GWNMswvTls=";
 
     nativeBuildInputs = [
       git
