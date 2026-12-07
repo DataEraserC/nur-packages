@@ -4,6 +4,7 @@
   buildVscode,
   fetchurl,
   bash,
+  patchelf,
   writableTmpDirAsHomeHook,
   versionCheckHook,
 }:
@@ -71,6 +72,24 @@ in
     dontStrip = true;
 
     buildInputs = (old.buildInputs or [ ]) ++ [ bash ];
+    nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ patchelf ];
+
+    # The bundled kernel is a 200 MB Bun SEA single-file binary. Giving it
+    # buildVscode's ~700 character Electron RUNPATH makes patchelf relocate the
+    # ELF and corrupt its version tables, so the loader dies in
+    # _dl_check_map_versions (SIGSEGV) before Bun starts. It only needs libc,
+    # which the loader finds next to the interpreter, so keep it out of
+    # autoPatchelf (a postFixupHooks entry that runs after postFixup) and patch
+    # the interpreter alone.
+    dontAutoPatchelf = true;
+
+    postFixup = (old.postFixup or "") + ''
+      kernel=$out/lib/codearts-agent/resources/app/extensions/huaweicloud.codearts-snap/agentkernelServer-linux-x64
+      mv "$kernel" "$TMPDIR/agentkernelServer-linux-x64"
+      autoPatchelf $out
+      install -Dm755 "$TMPDIR/agentkernelServer-linux-x64" "$kernel"
+      patchelf --set-interpreter ${stdenv.cc.bintools.dynamicLinker} "$kernel"
+    '';
 
     nativeInstallCheckInputs = [
       writableTmpDirAsHomeHook
