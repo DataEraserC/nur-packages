@@ -1,0 +1,11 @@
+{
+  "version": "0.2.38",
+  "x86_64-linux": {
+    "url": "https://codebuff.com/api/releases/download/0.2.38/freebuff-linux-x64.tar.gz",
+    "hash": "sha256-BxKzZToMBrsL0aqbeN7lGYKimy7dXP8vHBAHzno1XhM="
+  },
+  "aarch64-linux": {
+    "url": "https://codebuff.com/api/releases/download/0.2.38/freebuff-linux-arm64.tar.gz",
+    "hash": "sha256-zWji5BKVV4pUXNAgQ3+5E8+26arCRzGRVnWZhZObJw8="
+  }
+}

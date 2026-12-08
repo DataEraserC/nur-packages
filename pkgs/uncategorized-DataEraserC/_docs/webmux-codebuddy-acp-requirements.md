@@ -244,3 +244,12 @@ nix-config 通过一个 `WEBMUX_ACP_AGENTS` JSON 定义 direct、canonical wrapp
 | NC-01..03     | focused Nix expected-output test（canonical app/CLI alias/old-key removal/exact bindings）、生产 spec runtime test（canonical/legacy/default/userDataDir）、shell syntax、module eval、target host build、state path assertions |
 
 真实 ACP 切换 smoke 至少覆盖一次 direct binding 和一次 launcher binding：launch support → TUI session → ACP initialize/session/list/session/load → resume TUI。若环境无法运行真实 vendor CLI，应明确记录为未运行，不以 fake-agent 单测替代。
+
+## 11. Freebuff：仅终端接入的边界
+
+| 需求 | 内容 |
+| ---- | ---- |
+| FB-01 | Freebuff 0.2.38 没有 ACP server。`--help` 只有 `login`、`doctor`、`--continue`、`--cwd`、`--trust-agents`，因此不得为它声明 `WEBMUX_ACP_AGENTS`，也不得把聊天切换标记为可用。WebMux 仍可通过 Shell 或保存的普通启动配置运行 `freebuff` 与 `multi-instance freebuff N freebuff`。 |
+| FB-02 | 官方 ACP PR [#1611](https://github.com/CodebuffAI/freebuff/pull/1611) 与 [#1672](https://github.com/CodebuffAI/freebuff/pull/1672) 记录：自编译/非官方构建即使实现 `--acp`，免费额度请求仍返回 `403 third_party_client_warning` 并记 strike；且 #1611 明确不提供 `session/list`/`session/load`。据此，第三方 wrapper 或自行编译均不构成可接受的 ACP 适配。 |
+| FB-03 | 可启用 ACP 的门槛：官方已发布、已在服务端 allowlist 的原生构建提供 stdio ACP；协议同时具备持久会话发现（`session/list`）与重载（`session/load`），并能把 ACP session ID 映射到 Freebuff `--continue` 接受的 conversation ID；人工输入的一轮对话无第三方客户端警告或 strike。满足后才按 WM-ACP-01..06 添加 direct 与六个 wrapped binding（`launcher = "bwrap"`、`processExecutables = ["freebuff"]`、`resume` 前缀以 `--continue` 结尾），并完成 direct 与 launcher 各一次真实 chat/terminal 往返 smoke。 |
+| FB-04 | 状态根是 `~/.config/manicode`（settings、analytics ID 与 projects/）。global 与六个实例分别保留该目录；不得把全局状态复制到实例，也不得让实例共享全局登录。 |
