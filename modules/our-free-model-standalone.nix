@@ -135,6 +135,17 @@ in
         that should not be declared through <option>extraEnvironment</option>.
       '';
     };
+
+    openFirewall = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Open <option>port</option> on every firewall interface. The gateway
+        binds <literal>127.0.0.1</literal> only, so this changes nothing while
+        the upstream restriction stands; it keeps the switch uniform with the
+        other DataEraserC gateway modules.
+      '';
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -177,6 +188,10 @@ in
 
     users.groups = lib.mkIf (cfg.group == "our-free-model-standalone") {
       our-free-model-standalone = { };
+    };
+
+    networking.firewall = lib.mkIf cfg.openFirewall {
+      allowedTCPPorts = [ cfg.port ];
     };
 
     systemd.services.our-free-model-standalone = {
