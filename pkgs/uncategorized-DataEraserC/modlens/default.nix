@@ -12,14 +12,14 @@ if inputs == null then
 else
   dshPkgs.dsh.buildDshBundle (finalAttrs: {
     pname = "modlens";
-    version = "3.27.6";
+    version = "3.28.1";
 
     src = fetchurl {
       url = "https://registry.npmjs.org/@liustack/modlens/-/modlens-${finalAttrs.version}.tgz";
-      hash = "sha256-60svx2SBlt+m0F/B/EaNaXyWyz0ie7VDJz90E6+vv2k=";
+      hash = "sha256-kRaAfdHPo+grgEBXGRWlZApjDAcfhnvRH2q6HTY0EIQ=";
     };
 
-    npmDepsHash = "sha256-4mvszDk3mMFd3DmKuLatF2/q5fpQ942pVVrpaqM/X90=";
+    npmDepsHash = "sha256-Sf8t2QpagXWmYwNIZvAsynsd1YkYJIgYpycmauvKAYE=";
 
     dontNpmBuild = true;
 

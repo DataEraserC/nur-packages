@@ -1,11 +1,11 @@
 {
-  "version": "2.189.0",
+  "version": "2.190.0",
   "x86_64-linux": {
-    "url": "https://acc-1258344699.cos.accelerate.myqcloud.com/@tencent-ai/codebuddy-code/releases/download/2.189.0/codebuddy-code_Linux_x86_64.tar.gz",
-    "hash": "sha256-qWezGjbdUR5S0v77biy93CC1yBwpWj+DaZz2B38hVxw="
+    "url": "https://acc-1258344699.cos.accelerate.myqcloud.com/@tencent-ai/codebuddy-code/releases/download/2.190.0/codebuddy-code_Linux_x86_64.tar.gz",
+    "hash": "sha256-xbhTXgV1lkiAPYbtyfYWZNv5ewTmf0cFAqN3q3ZcOkU="
   },
   "aarch64-linux": {
-    "url": "https://acc-1258344699.cos.accelerate.myqcloud.com/@tencent-ai/codebuddy-code/releases/download/2.189.0/codebuddy-code_Linux_arm64.tar.gz",
-    "hash": "sha256-QKp4LBw1pL9FyL7ox+JxykInYLfB/HQvNVdkTcDxgPc="
+    "url": "https://acc-1258344699.cos.accelerate.myqcloud.com/@tencent-ai/codebuddy-code/releases/download/2.190.0/codebuddy-code_Linux_arm64.tar.gz",
+    "hash": "sha256-bSpDsWqzjI93j3nmXfe6lwKXhBuExTZ8C44ptTAIN8o="
   }
 }

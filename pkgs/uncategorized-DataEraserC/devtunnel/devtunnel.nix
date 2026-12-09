@@ -18,25 +18,25 @@ let
     "aarch64-darwin"
   ];
   HostPlatform = stdenv.hostPlatform.system;
-  version = "1.0.2115+e16833f284";
+  version = "1.0.2214+1f0bfebb14";
 
   src =
     {
       x86_64-linux = fetchurl {
         url = "https://tunnelsassetsprod.blob.core.windows.net/cli/${version}/linux-x64-devtunnel";
-        hash = "sha256-cj1q69wiYGSu8yElj7F8iidwycwr0FAEwPuD5yswLD8=";
+        hash = "sha256-zW5XITKBuPpBli6CfgBo4CkmAaO/YiJQp3T8WVaQSwo=";
       };
       aarch64-linux = fetchurl {
         url = "https://tunnelsassetsprod.blob.core.windows.net/cli/${version}/linux-arm64-devtunnel";
-        hash = "sha256-tTfycKVdV/I7diHOwLCYBqqa2hGXE7M+klUoQXm3a94=";
+        hash = "sha256-3uCsXjhnkG0OmV8fMWtWX3BSrSUZg+0n9dMaCKUnD14=";
       };
       x86_64-darwin = fetchurl {
         url = "https://tunnelsassetsprod.blob.core.windows.net/cli/${version}/osx-x64-devtunnel";
-        hash = "sha256-OeXL+7WyGpTxS/oVANflMdyQrgR7/pYUbE4Fq1rkoYw=";
+        hash = "sha256-hjlca/apoPtn4Yj65CPJJM1SWI6SiokjpaC1BtLpbt8=";
       };
       aarch64-darwin = fetchurl {
         url = "https://tunnelsassetsprod.blob.core.windows.net/cli/${version}/osx-arm64-devtunnel";
-        hash = "sha256-fKyaI8u158F7M9OLmSHIsMEIM3UzmAvbJNVsDG5LVP4=";
+        hash = "sha256-DeZLukx7Qg5vPWhz2o14bGDCDzh59iJlJD+XOfoF61M=";
       };
     }
     .${HostPlatform};

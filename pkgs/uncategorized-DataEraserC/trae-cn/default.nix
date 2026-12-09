@@ -18,7 +18,7 @@
   libxkbcommon,
 }:
 let
-  version = "2.3.110868";
+  version = "2.3.113839";
 
   plat =
     {
@@ -29,8 +29,8 @@ let
 
   hash =
     {
-      x86_64-linux = "sha256-ejZQJ2uSXIlvmsDkhF2pPpCMjQFw5yC9sJkYxVebvsU=";
-      aarch64-linux = "sha256-4pqrzqrif0isJJupNuf/eFsCEpmQL47nHkiZuMA+LjE=";
+      x86_64-linux = "sha256-JhimrT27m2uBSTaUwowDq+16xO6O8uR0BUzOqatTQ8Y=";
+      aarch64-linux = "sha256-dUiv1gZTjWyfLwgWrU1Xnvlc0HhpMHGvxkKVOrMrb4g=";
     }
     .${stdenv.hostPlatform.system};
 in
