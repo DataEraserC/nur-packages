@@ -97,6 +97,20 @@ stdenv.mkDerivation (finalAttrs: {
         fi
         substituteInPlace scripts/standalone-login-terminal-test.mjs \
           --replace-fail "/usr/bin/printf '%s" "printf '%s"
+
+        # engine-payload-test compares applyTokenSavers results directly, but
+        # that function is async: the assertion sees two Promise objects and
+        # deepStrictEqual rejects them as "same structure but not
+        # reference-equal". Await both, keyed on the call itself so the fix
+        # disappears if upstream corrects it.
+        if grep -qF "assert.deepEqual(bundled.applyTokenSavers(structuredClone(payload), wire, config), source.applyTokenSavers(structuredClone(payload), wire, config))" scripts/engine-payload-test.mjs; then
+          substituteInPlace scripts/engine-payload-test.mjs \
+            --replace-fail "  await check('已生成省 Token 代码与源码对各协议保持相同行为', () => {" \
+                           "  await check('已生成省 Token 代码与源码对各协议保持相同行为', async () => {"
+          substituteInPlace scripts/engine-payload-test.mjs \
+            --replace-fail "assert.deepEqual(bundled.applyTokenSavers(structuredClone(payload), wire, config), source.applyTokenSavers(structuredClone(payload), wire, config))" \
+                           "assert.deepEqual(await bundled.applyTokenSavers(structuredClone(payload), wire, config), await source.applyTokenSavers(structuredClone(payload), wire, config))"
+        fi
   '';
 
   doCheck = true;
@@ -104,10 +118,16 @@ stdenv.mkDerivation (finalAttrs: {
   checkPhase = ''
     runHook preCheck
     git init -q
-    # 2.9.3's release-package suite cross-checks `git ls-files` against the
+    # The release-package suite cross-checks `git ls-files` against the
     # package.json release whitelist; the fetched tree has no index, so stage
-    # exactly those entries (120 files, byte-identical to the disk selection).
-    if grep -qF "['release-package', 'release-package-test.mjs', []]," scripts/test-all.mjs; then
+    # exactly those entries (byte-identical to the disk selection).
+    #
+    # Probe on the suite *name* alone. 2.9.3 wrote the list entry as
+    # `['release-package', 'release-package-test.mjs', []],` and 3.0.1 appended
+    # a per-suite timeout (`[], process.platform === 'win32' ? 240_000 : ...]`),
+    # so a grep for the old literal silently stopped matching: `git add` was
+    # skipped and the suite then failed with "Release entry is missing from Git".
+    if grep -qF "release-package-test.mjs" scripts/test-all.mjs; then
       jq -r '.files[]' package.json | { echo package.json; cat; } |
         while IFS= read -r entry; do git add -- "$entry"; done
     fi
@@ -131,6 +151,24 @@ stdenv.mkDerivation (finalAttrs: {
           grep -q "OFM_NO_BROWSER" "$TMPDIR/test-all.log" &&
             skipped="$skipped $suite" ||
             unexpected="$unexpected $suite"
+          ;;
+        # client-async-locale-ui renders React through esbuild and a real
+        # Chromium, and it refuses to run at all when OFM_PLAYWRIGHT_MODULE is
+        # set but nothing usable backs it: it throws "Configured client browser
+        # dependencies are unavailable" rather than degrading, because silently
+        # skipping a suite you claimed to configure would be a false green. Our
+        # stub is exactly that case, so the variable has to come off for this
+        # one suite. Re-run it alone with the variable unset and accept only a
+        # clean skip/`OFM_NO_BROWSER` outcome.
+        client-async-locale-ui)
+          if ( unset OFM_PLAYWRIGHT_MODULE OFM_BROWSER_EXECUTABLE; \
+               node scripts/client-async-locale-ui-test.mjs > "$TMPDIR/$suite.log" 2>&1 ); then
+            skipped="$skipped $suite"
+          else
+            echo "checkPhase: $suite failed without the browser variables:" >&2
+            tail -20 "$TMPDIR/$suite.log" >&2
+            unexpected="$unexpected $suite"
+          fi
           ;;
         *) unexpected="$unexpected $suite" ;;
       esac
@@ -174,31 +212,14 @@ stdenv.mkDerivation (finalAttrs: {
     test -f $packageDir/vendor/channel-pack/qoder-auth-wasm.wasm
     jq -r --arg dir "$packageDir/" '.files[] | "\(.sha256)  \($dir)\(.path)"' catalog/integrity.json | sha256sum --check --strict -
 
-    # 2.9.3's artifact/native-bundle verifiers refuse hardlinked inputs
-    # (nlink === 1) before checking any digest, while Nix store
-    # auto-optimisation hardlinks identical files across store paths — and
-    # re-links them at registration time, after any postInstall unlink pass —
-    # so even `--help` died with ARTIFACT_VERIFIER_FILE_UNSAFE. Relax only the
-    # hardlink-count heuristic on the installed copy, after the sha256 gate:
-    # a read-only store path cannot satisfy that TOCTOU heuristic anyway, and
-    # the symlink, size and digest protections all remain in force. The
-    # pristine tree and every gate reading it stay untouched; none of these
-    # four code files is hashed by the consumer lock (which covers data files
-    # only). The nlink !== 1 guards elsewhere protect writable user-data
-    # trees, where nlink = 1 holds, and are deliberately left alone. dist
-    # chunk names embed a content hash, so the occurrence assertions turn any
-    # upstream rebundle into an explicit build error instead of silent drift.
-    for verifier in \
-      src/plugin-platform/artifacts/index.mjs \
-      src/plugin-platform/production-bundle.mjs \
-      src/plugin-platform/dist/chunk-5MEGDD5J.mjs \
-      src/plugin-platform/dist/host.mjs; do
-      if [ "$(grep -oF '.nlink === 1' $packageDir/$verifier | wc -l)" -ne 1 ]; then
-        echo "dsh-our-free-model-standalone: nlink guard anchor missing or ambiguous in $verifier" >&2
-        exit 1
-      fi
-      substituteInPlace $packageDir/$verifier --replace-fail '.nlink === 1' '.nlink >= 1'
-    done
+    # 3.0.1 dropped the artifact verifier's `nlink === 1` precheck (see the
+    # comment in src/plugin-platform/artifacts/index.mjs: pnpm hard-links files
+    # from a shared content-addressable store, and SHA-256 locks carry integrity
+    # instead), so there is nothing left to relax here. The 2.9.3-era loop that
+    # rewrote `.nlink === 1` asserted exactly one occurrence per file and would
+    # now fail on every one of them, including a chunk whose name changed with
+    # the rebundle. If a future release reintroduces the precheck, this has to
+    # come back alongside it.
   '';
 
   doInstallCheck = true;
