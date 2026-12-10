@@ -27,8 +27,6 @@ else
 
     deployPackage = "dsh-free-search";
 
-    patches = [ ./fix-lossless-output-paths.patch ];
-
     nativeBuildInputs = [ jq ];
 
     postPatch = ''
@@ -58,13 +56,43 @@ else
 
     doCheck = true;
 
+    # pnpmConfigHook parks the extracted store in $STORE_PATH and records it
+    # with `pnpm config set store-dir`, which lands in ~/.config/pnpm/rc. The
+    # deploy below runs after checkPhase, where HOME has moved on, so pnpm can
+    # no longer see that setting and falls back to an empty /build/.pnpm-store.
+    # With no packages to clone from it re-resolves the graph against the
+    # registry and dies with EAI_AGAIN. Pin the store at project scope, which
+    # survives the HOME change and is what the install already used.
+    preDeploy = ''
+      pnpm config set --location=project store-dir "$STORE_PATH"
+    '';
+
     nativeCheckInputs = [ procps ];
 
     checkPhase = ''
       runHook preCheck
-      for t in tools/assert-*.mjs; do
+      # Two things the suite needs that a bare Nix build sandbox does not give it.
+      #
+      # 1. `node ./tools/assert-x.mjs`, not `node tools/assert-x.mjs`.
+      #    Upstream's write guard (lib/write_guard.js) identifies an assertion
+      #    process with /[\\/]tools[\\/]assert-[^\\/]+\.mjs$/ against
+      #    process.argv[1]. A bare relative path has no leading separator, so the
+      #    guard silently stays off and its own self-test fails.
+      #
+      # 2. A HOME that is not inside TMPDIR.
+      #    The guard permits writes under os.tmpdir() and forbids the real
+      #    history at os.homedir()/.dsh/. Nix sets HOME=/build/.home while
+      #    TMPDIR=/build, so the real history file *is* under TMPDIR and the
+      #    suite's "the real history file is off limits" assertion cannot hold.
+      #    Point HOME somewhere outside the build root for the check only.
+      #    mktemp -d honours TMPDIR, which is the build root itself, so the
+      #    template is explicit: the override must not land under $NIX_BUILD_TOP.
+      checkHome=$(mktemp -d /tmp/dsh-check-home.XXXXXX)
+      export HOME="$checkHome"
+      for t in ./tools/assert-*.mjs; do
         node "$t"
       done
+      rm -rf "$checkHome"
       runHook postCheck
     '';
 
