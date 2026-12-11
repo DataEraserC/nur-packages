@@ -167,7 +167,11 @@ stdenv.mkDerivation (finalAttrs: {
       $out/opt/apps/com.tencent.marvis/files/chrome-sandbox \
       $out/opt/apps/com.tencent.marvis/files/chrome_crashpad_handler
 
-    cp -a opt/apps/com.tencent.marvis/entries/icons/hicolor $out/share/icons/
+    # The theme directory must exist first: with a missing destination cp
+    # treats `$out/share/icons/` as the copy target itself and the icons land
+    # outside any theme, where GTK cannot resolve `com.tencent.marvis`.
+    install -d $out/share/icons/hicolor
+    cp -a opt/apps/com.tencent.marvis/entries/icons/hicolor/. $out/share/icons/hicolor/
     install -Dm644 opt/apps/com.tencent.marvis/entries/applications/com.tencent.marvis.desktop \
       $out/share/applications/com.tencent.marvis.desktop
 
