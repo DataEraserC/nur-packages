@@ -1,0 +1,15 @@
+{
+  "version": "0.221.0",
+  "x86_64-linux": {
+    "url": "https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae-cli/v2/releases/0.221.0/traex-linux-x86_64.gz",
+    "hash": "sha256-lrsiZNbSES7QXeXLnAGIa7HKNc+nVyed/Bj7+YnInr4=",
+    "codeModeHostUrl": "https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae-cli/v2/releases/0.221.0/traex-code-mode-host-linux-x86_64.gz",
+    "codeModeHostHash": "sha256-JSs/x0/E0qc4ey2Yb+LFn1LNOhEJwcQnmB3Cim7mlQk="
+  },
+  "aarch64-linux": {
+    "url": "https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae-cli/v2/releases/0.221.0/traex-linux-aarch64.gz",
+    "hash": "sha256-J8knlhteBre1lWhvNjF9wAsKakdG8uiS6/JvzgaZlXA=",
+    "codeModeHostUrl": "https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae-cli/v2/releases/0.221.0/traex-code-mode-host-linux-aarch64.gz",
+    "codeModeHostHash": "sha256-IVwgdHzsNHpMD6cILfX+7aISsnSpin62wXFK5gjwGcA="
+  }
+}
