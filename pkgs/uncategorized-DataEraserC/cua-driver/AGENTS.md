@@ -64,6 +64,14 @@ fetchurl 会 404，「取最新 tag」的写法在 tag 早于 release 的窗口�
 release 的 pre-release 标志过滤——上游每个 driver release 都是 pre-release
 （0.55.0 亦然），按它过滤会永远停更。
 
+**扫描窗口必须越过裸 tag 直到当前 pin**：裸 tag 可能连续堆积很远——2026-12-13
+时 `v0.74.0..v0.75.4` 共 16 个 tag 全都没有发布 release，最新已发布仍是
+`v0.73.7`。早期写法 `sort -Vr | head -n 10` 只扫最新 10 个，正好落在裸 tag 区间，
+扫不到 `v0.73.7`，把「已是最新、无需更新」误报成「无已发布 release」而 `exit 1`。
+现在先解析当前 pin（`CURRENT_TAG`），再按 `sort -Vr` 从新到旧逐个 `curl -fsIL`
+探测资产，命中第一个有资产的 tag 即止，扫到 `CURRENT_TAG` 仍未命中就停（避免未来
+裸 tag 更长时把整条 tag 历史都 HEAD 一遍）。
+
 **哈希必须用 FOD-echo 算，不能用 `nix store prefetch-file`**：GitHub 的
 `archive/refs/tags/*.tar.gz` 是按需生成的归档，宿主机 prefetch 下载到的
 字节流与构建沙箱里 fetchurl 下载到的不是同一个变体（2026-10-27 对本 tag

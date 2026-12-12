@@ -27,25 +27,13 @@ DUMMY_HASH="sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 # serves the asset. HEAD requests on the release download URL answer 200/404
 # without any API quota (upstream also marks every driver release
 # pre-release, so that flag must not be the filter).
-NEW_TAG=
-for TAG in $(
-  git ls-remote --tags "$UPSTREAM" |
-    sed -n "s#.*refs/tags/\(${TAG_PREFIX}[0-9][0-9.]*\)\$#\1#p" |
-    sort -Vr | head -n 10
-); do
-  if curl -fsIL --max-time 30 \
-    "https://github.com/trycua/cua/releases/download/${TAG}/${TAG}-skills.tar.gz" \
-    >/dev/null 2>&1; then
-    NEW_TAG=$TAG
-    break
-  fi
-done
-[ -n "$NEW_TAG" ] || {
-  echo "cua-driver: none of the newest ${TAG_PREFIX}* tags has a published release" >&2
-  exit 1
-}
-export NEW_TAG
-
+# Resolve the currently pinned tag first so the scan below can stop as soon
+# as it walks past the newest release that actually published its -skills
+# asset. release-please pushes bare tags (no GitHub release/assets) the
+# moment it opens a release PR, and they can pile up arbitrarily deep: at
+# 2026-12-13 tags cua-driver-rs-v0.74.x..v0.75.4 existed while the newest
+# published release was still v0.73.7, so scanning only the newest handful
+# of tags missed the real pin and turned "nothing to update" into a failure.
 CURRENT_TAG=$(
   sed -n "s/^[[:space:]]*tag = \"\(${TAG_PREFIX}[0-9.]*\)\";.*/\1/p" "$DEFAULT_NIX" | head -1
 )
@@ -53,6 +41,28 @@ CURRENT_TAG=$(
   echo "cua-driver: no tag literal in $DEFAULT_NIX" >&2
   exit 1
 }
+
+NEW_TAG=
+while read -r TAG; do
+  if curl -fsIL --max-time 30 \
+    "https://github.com/trycua/cua/releases/download/${TAG}/${TAG}-skills.tar.gz" \
+    >/dev/null 2>&1; then
+    NEW_TAG=$TAG
+    break
+  fi
+  if [ "$TAG" = "$CURRENT_TAG" ]; then
+    break
+  fi
+done < <(
+  git ls-remote --tags "$UPSTREAM" |
+    sed -n "s#.*refs/tags/\(${TAG_PREFIX}[0-9][0-9.]*\)\$#\1#p" |
+    sort -Vr
+)
+[ -n "$NEW_TAG" ] || {
+  echo "cua-driver: no ${TAG_PREFIX}* tag down to the current pin has a published release" >&2
+  exit 1
+}
+export NEW_TAG
 
 OLD_SRC_HASH=$(
   sed -n 's/^[[:space:]]*hash = "\(sha256-[^"]*\)".*/\1/p' "$DEFAULT_NIX" | head -1
