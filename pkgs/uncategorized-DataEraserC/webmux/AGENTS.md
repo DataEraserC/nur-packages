@@ -18,6 +18,7 @@
 - **快照更新需组合两步**：上游同时有 `dev` 与 `v*` tag，`unstableGitUpdater` 必须用 `tagFormat = "v*"` 和 `tagPrefix = "v"`，先更新 version/rev/src hash；随后运行 `nix-update --version skip --no-src` 刷新 Go `vendorHash` 与公开的 `passthru.pnpmDeps` hash。只运行前一步会留下不可构建的依赖哈希
 - **`passthru.pnpmDeps` 必须指向 `let` 里的前端依赖派生**：否则 nix-update 看不到 pnpm 哈希，版本 bump 后只更新 src/vendor 哈希，构建在 pnpm 阶段失败
 - **webmux-anonymous 的 `nix/webmux-acp.nix` 自行固定 `webPnpmDepsHash` 与 `vendorHash`**：它不再 override NUR 包，而是以该仓库的 `self` 直接构建。upstream 基线或 `web/pnpm-lock.yaml` 变化时，从 `nix build .#webmux-acp` 的报错更新对应哈希。
+- **上游 HEAD 的 `web/pnpm-lock.yaml` 可能与 `package.json` 失步（vitest 改用 catalog 但锁未重生成）**：`src` 包一层 `stdenv.mkDerivation`（`name = "source"` 保持 `fetchFromGitHub` 的 `source` 解包名，`sourceRoot = "source/web"` 仍成立），`cp -a` 后 `chmod -R u+w`，再在 `web/pnpm-lock.yaml` 的 importer `.` 下把 `vitest` 的 `specifier` 改成 `'catalog:'`；`grep '"vitest": "catalog:"' web/package.json` 守卫使旧版本/已自洽的锁幂等不受影响。`webPnpmDeps` 与 `frontendDist` 共用这份 src，`pnpm install --frozen-lockfile` 才能通过
 
 ## 已知风险
 

@@ -23,7 +23,29 @@
 
 let
   version = "0.20.0-unstable-2026-12-09";
-  src = webmuxSource;
+  # Wrap the upstream tree so a stale `vitest: "catalog:"` specifier in
+  # web/pnpm-lock.yaml (importer "." still pins the old value while
+  # package.json asks for the catalog) can be corrected before either
+  # fetchPnpmDeps or pnpmConfigHook runs `pnpm install --frozen-lockfile`.
+  # `name = "source"` keeps the unpack directory identical to fetchFromGitHub's
+  # (...-source strips to "source"), so the existing sourceRoot = "source/web"
+  # and buildGo127Module's auto sourceRoot keep resolving.
+  src = stdenv.mkDerivation {
+    name = "source";
+    src = webmuxSource;
+    dontUnpack = true;
+    dontConfigure = true;
+    dontBuild = true;
+    installPhase = ''
+      runHook preInstall
+      cp -a ${webmuxSource} "$out"
+      chmod -R u+w "$out"
+      if grep -q '"vitest": "catalog:"' "$out/web/package.json"; then
+        sed -i "/^      vitest:$/{n;s|^        specifier: .*|        specifier: 'catalog:'|}" "$out/web/pnpm-lock.yaml"
+      fi
+      runHook postInstall
+    '';
+  };
 
   sourceUpdater = unstableGitUpdater {
     url = "https://github.com/mzdluo123/webmux.git";
