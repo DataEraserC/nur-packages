@@ -18,24 +18,31 @@ import sys
 # temporary AK/SK + security token.
 #
 # The Bun SEA payload is plaintext and position-indexed, so the edit must
-# be equal-length: the always-false `!0==0` replaces the minified
-# `!_<name>()`. The callee name is minified and matched by wildcard while
-# the stable upstream symbol AUTH_FAILED_NO_AKSK anchors the site; a count
-# other than one, or a callee whose length breaks the equal-length rule,
-# means upstream changed the gate, so fail loudly instead of shipping a
-# silently different binary.
+# be equal-length: the always-false condition `if(!0==0)` replaces the
+# minified `if(!<callee>())` while the trailing `<receiver>.info(...)` is
+# left byte-for-byte intact. Only the condition is rewritten so the
+# minified receiver variable name never has to be predicted — upstream's
+# minifier renames it between releases (26.12.5 changed `re.info` -> `ne.info`
+# and the callee to `o4`, which broke the old one-shot `re.info` match). The
+# stable upstream symbol AUTH_FAILED_NO_AKSK anchors the site while the
+# callee is matched by wildcard. A count other than one, or a callee whose
+# length breaks the equal-length rule, means upstream changed the gate, so
+# fail loudly instead of shipping a silently different binary.
 # argv: <kernel binary path>
 pattern = re.compile(
-    rb"if\(!([A-Za-z_$][A-Za-z0-9_$]*)\(\)\)re\.info\(h\(u\.AUTH_FAILED_NO_AKSK"
+    rb"if\(!([A-Za-z_$][A-Za-z0-9_$]*)\(\)\)[A-Za-z_$][A-Za-z0-9_$]*\.info\(h\(u\.AUTH_FAILED_NO_AKSK"
 )
 data = open(sys.argv[1], "rb").read()
-matches = pattern.findall(data)
+matches = list(pattern.finditer(data))
 if len(matches) != 1:
     sys.exit(f"expected exactly one acp auth gate literal, found {len(matches)}")
-old = b"if(!" + matches[0] + b"())re.info"
-new = b"if(!0==0)re.info"
-if len(old) != len(new) or data.count(old) != 1:
-    sys.exit(
-        f"gate callee {matches[0]!r} has no same-length !0==0 replacement or the site is not unique"
-    )
-open(sys.argv[1], "wb").write(data.replace(old, new))
+callee = matches[0].group(1)
+old = b"if(!" + callee + b"())"
+new = b"if(!0==0)"
+if len(old) != len(new):
+    sys.exit(f"gate callee {callee!r} has no same-length !0==0 replacement")
+start = matches[0].start()
+if data[start : start + len(old)] != old:
+    sys.exit("gate condition slice mismatch, upstream layout changed")
+data = data[:start] + new + data[start + len(old) :]
+open(sys.argv[1], "wb").write(data)
