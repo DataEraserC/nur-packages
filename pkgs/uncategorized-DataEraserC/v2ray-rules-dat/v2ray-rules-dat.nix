@@ -7,11 +7,11 @@
   fetchurl,
 }:
 let
-  version = "202612112204";
+  version = "202612122204";
 
   src = fetchurl {
     url = "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/${version}/rules.zip";
-    hash = "sha256-IdPqWRwISstL5cgm1OMQQJgyNPNj7oZU3ybEiJ5HFHA=";
+    hash = "sha256-a5c7iboQxGIMe1NXvy5RkVaxh6IzP1R9ZgmmaDH7n0Q=";
   };
 in
 # .
