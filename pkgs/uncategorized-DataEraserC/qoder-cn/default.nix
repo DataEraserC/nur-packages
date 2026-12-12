@@ -1,9 +1,9 @@
 { callPackage, ... }:
 (callPackage ../qoder-app-common.nix { }) {
   pname = "qoder-cn";
-  version = "0.6.6";
+  version = "0.6.9";
   url = "https://qoder-app.oss-cn-beijing.aliyuncs.com/qoder-app/releases/latest/Qoder-CN-linux-amd64.deb";
-  hash = "sha256-wN51W2q4IL4/jixdeD0B29TzmUjC/Kzjdcw76CMEt9Y=";
+  hash = "sha256-Z+XG7TSF81kFtxu3lRaxn+2boG9g6yjqguXQA+2+AqE=";
   appDir = "Qoder-CN";
   executable = "qoder-cn";
   desktopName = "qoder-cn.desktop";

@@ -1,11 +1,11 @@
 {
-  "version": "1.1.109",
+  "version": "1.1.111",
   "x86_64-linux": {
-    "url": "https://qoder-ide.oss-accelerate.aliyuncs.com/qodercli/releases/1.1.109/qodercli-linux-x64.tar.gz",
-    "hash": "sha256-TUlIPg2Hv8ORvFSR62ctvEe6AoD9xBQD+gMqoyBmxB0="
+    "url": "https://qoder-ide.oss-accelerate.aliyuncs.com/qodercli/releases/1.1.111/qodercli-linux-x64.tar.gz",
+    "hash": "sha256-Y53Ypya+7xPRNzvHZyjbfJRDVSL4KmUSk/QgZT8KN3c="
   },
   "aarch64-linux": {
-    "url": "https://qoder-ide.oss-accelerate.aliyuncs.com/qodercli/releases/1.1.109/qodercli-linux-arm64.tar.gz",
-    "hash": "sha256-y5XNC6HEUKOeyREbHCUXgWaWc9Q0mqIW+S6ZAZAZxw4="
+    "url": "https://qoder-ide.oss-accelerate.aliyuncs.com/qodercli/releases/1.1.111/qodercli-linux-arm64.tar.gz",
+    "hash": "sha256-eIbsbPbD5WzQGlS8O+GJCE+/5aZlNy013k+SvEMQuQU="
   }
 }
