@@ -166,6 +166,7 @@ stdenv.mkDerivation (finalAttrs: {
 
     mkdir -p "$app/resources/app/resources"
     cp package.json "$app/resources/app/package.json"
+    cp resources/desktop-entry.cjs "$app/resources/app/resources/desktop-entry.cjs"
     cp -r dist "$app/resources/app/dist"
     cp -r dist-electron "$app/resources/app/dist-electron"
     cp resources/SYSTEM_PROMPT.md "$app/resources/app/resources/SYSTEM_PROMPT.md"
