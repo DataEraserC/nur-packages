@@ -429,7 +429,7 @@ func clearEngineToken(state localState) error {
 		return nil
 	}
 	changed := false
-	for _, providerID := range []string{"ecloud-desktop", "ecloud"} {
+	for _, providerID := range engineTokenProviders {
 		entry, _ := provider[providerID].(map[string]any)
 		if entry == nil {
 			continue
@@ -453,6 +453,15 @@ func clearEngineToken(state localState) error {
 	return writeFileSync0600(state.configPath, encoded)
 }
 
+// engineTokenProviders are the provider entries that carry the bridge token
+// as an explicit apiKey. The CIDC gateway provider must be among them: a
+// bridge-only login has no desktop config for the engine to read, and
+// CIDC-RP-48's route only falls back to DesktopConfig when apiKey is absent,
+// so a freshly logged-in instance got 401 "missing token" on every prompt
+// (2026-12-13). syncAICTCModels rewrites the CIDC entry, so the stamp has to
+// run after it on every start.
+var engineTokenProviders = []string{"ecloud-desktop", "ecloud", aictcProviderID}
+
 // materializeEngineToken stamps a bridge-owned token into engine.json as the
 // provider apiKey (plain value; the engine treats it as-is). The file is
 // merged over the engine's embedded baseline, so only the provider options
@@ -470,7 +479,7 @@ func materializeEngineToken(state localState, token string) error {
 		provider = map[string]any{}
 		config["provider"] = provider
 	}
-	for _, providerID := range []string{"ecloud-desktop", "ecloud"} {
+	for _, providerID := range engineTokenProviders {
 		entry, _ := provider[providerID].(map[string]any)
 		if entry == nil {
 			entry = map[string]any{}

@@ -1037,7 +1037,7 @@ func TestMaterializeEngineTokenWritesProviderKeys(t *testing.T) {
 	if json.Unmarshal(raw, &cfg) != nil {
 		t.Fatalf("bad engine.json: %s", raw)
 	}
-	for _, id := range []string{"ecloud-desktop", "ecloud"} {
+	for _, id := range engineTokenProviders {
 		provider, ok := cfg.Provider[id]
 		if !ok || provider.Options.APIKey != "tok-123" {
 			t.Fatalf("provider %s missing apiKey: %+v", id, cfg.Provider)
@@ -1093,7 +1093,7 @@ func TestClearEngineTokenRemovesStampedKeys(t *testing.T) {
 	if json.Unmarshal(raw, &cfg) != nil {
 		t.Fatalf("bad engine.json: %s", raw)
 	}
-	for _, id := range []string{"ecloud-desktop", "ecloud"} {
+	for _, id := range engineTokenProviders {
 		entry, ok := cfg.Provider[id]
 		if !ok {
 			t.Fatalf("provider %s vanished instead of losing its apiKey", id)
