@@ -23,14 +23,16 @@
 
 let
   version = "0.20.0-unstable-2026-12-09";
-  # Wrap the upstream tree so a stale `vitest: "catalog:"` specifier in
-  # web/pnpm-lock.yaml (importer "." still pins the old value while
-  # package.json asks for the catalog) can be corrected before either
-  # fetchPnpmDeps or pnpmConfigHook runs `pnpm install --frozen-lockfile`.
+  # `src` must stay the fetchFromGitHub FOD so nix-update/unstableGitUpdater can
+  # read its outputHash and bump rev/hash on auto-update. The stale
+  # `vitest: "catalog:"` specifier in web/pnpm-lock.yaml (importer "." pins the
+  # old value while package.json asks for the catalog) only breaks the pnpm
+  # install, so only the frontend builds (`webPnpmDeps`, `frontendDist`) use the
+  # patched copy `webSrc`; the Go build uses the unpatched FOD.
   # `name = "source"` keeps the unpack directory identical to fetchFromGitHub's
-  # (...-source strips to "source"), so the existing sourceRoot = "source/web"
-  # and buildGo127Module's auto sourceRoot keep resolving.
-  src = stdenv.mkDerivation {
+  # (...-source strips to "source"), so sourceRoot = "source/web" still resolves.
+  src = webmuxSource;
+  webSrc = stdenv.mkDerivation {
     name = "source";
     src = webmuxSource;
     dontUnpack = true;
@@ -75,7 +77,8 @@ let
 
   webPnpmDeps = fetchPnpmDeps {
     pname = "webmux-web";
-    inherit version src;
+    inherit version;
+    src = webSrc;
     sourceRoot = "source/web";
     pnpm = pnpm_12;
     fetcherVersion = 4;
@@ -84,7 +87,8 @@ let
 
   frontendDist = stdenv.mkDerivation {
     pname = "webmux-web-dist";
-    inherit version src;
+    inherit version;
+    src = webSrc;
     sourceRoot = "source/web";
     __structuredAttrs = true;
     strictDeps = true;
