@@ -18,12 +18,38 @@ const modelOptionID = "model"
 // the provider config lists it; otherwise chat/completions answers 500.
 const aictcProviderID = "CIDC-RP-48"
 
+// minModelOutputLimit is the output-token cap the engine is allowed to use for
+// gateway models. The gateway's maxOutputLength (observed 32-384) is far below
+// what the bundled desktop engine.json configures for the same models (32768);
+// copying it verbatim made reasoning consume the whole budget and no visible
+// text was produced ("当前模型输出中断", finish=length, tokens.output=0).
+const minModelOutputLimit = 32768
+
+// reasoningModelNames is the explicit set of gateway models that reason. The
+// /desktop/gate/model/modelList response does not carry a reasoning flag, and
+// the engine drops reasoning chunks unless the provider entry enables it, so
+// the bridge supplies the flag itself for these models rather than defaulting
+// every model to false.
+var reasoningModelNames = map[string]bool{
+	"deepseek-v4.1-flash": true,
+}
+
 // aictcModel is the subset of /desktop/gate/model/modelList needed to seed
 // the engine's synthetic gateway provider.
 type aictcModel struct {
 	ModelName       string   `json:"modelName"`
 	PkgTypes        []string `json:"pkgTypes"`
 	MaxOutputLength int      `json:"maxOutputLength"`
+	Reasoning       *bool    `json:"reasoning"`
+}
+
+// reasoning reports whether the model reasons. A gateway-supplied flag wins;
+// otherwise the explicit model set above is used.
+func (m aictcModel) reasoning() bool {
+	if m.Reasoning != nil {
+		return *m.Reasoning
+	}
+	return reasoningModelNames[m.ModelName]
 }
 
 // syncAICTCModels mirrors the desktop's model-list sync into engine.json.
@@ -63,10 +89,10 @@ func syncAICTCModels(state localState) {
 	}
 	// The engine turns pkg_types into the `pkg-types` request header. Without
 	// it the gateway answers 500 for the paid/gateway models even though the
-	// token and model registration are valid. Mirror the paired desktop's
-	// workspace setting, falling back to the FREE plan.
+	// token and model registration are valid. Default to the FREE plan; the
+	// bridge is the sole auth source and does not read any desktop state.
 	if _, ok := cfg["pkg_types"]; !ok {
-		cfg["pkg_types"], _ = json.Marshal(desktopPkgTypes())
+		cfg["pkg_types"], _ = json.Marshal([]string{"FREE"})
 	}
 	providers := map[string]json.RawMessage{}
 	if p, ok := cfg["provider"]; ok {
@@ -86,12 +112,30 @@ func syncAICTCModels(state localState) {
 		if model.ModelName == "" {
 			continue
 		}
-		if _, exists := gateway.Models[model.ModelName]; exists {
-			continue
-		}
+		// Never trust the gateway's maxOutputLength as the cap: it is a tiny
+		// streaming budget (32-384) that the engine would hand to the model as
+		// maxOutputTokens. Floor it at the desktop's 32768 and only grow for a
+		// genuinely larger value.
 		output := model.MaxOutputLength
-		if output <= 0 {
-			output = 32768
+		if output < minModelOutputLimit {
+			output = minModelOutputLimit
+		}
+		reasoning := model.reasoning()
+		if entry, exists := gateway.Models[model.ModelName]; exists {
+			// Existing entries are rewritten on every sync so an instance that
+			// already stored a small cap (and reasoning=false) self-heals
+			// instead of staying truncated forever.
+			obj, _ := entry.(map[string]any)
+			if obj != nil {
+				limit, _ := obj["limit"].(map[string]any)
+				if limit == nil {
+					limit = map[string]any{}
+					obj["limit"] = limit
+				}
+				limit["output"] = output
+				obj["reasoning"] = reasoning
+				continue
+			}
 		}
 		displayName := model.ModelName
 		for _, pkg := range model.PkgTypes {
@@ -103,7 +147,7 @@ func syncAICTCModels(state localState) {
 		gateway.Models[model.ModelName] = map[string]any{
 			"id": model.ModelName, "name": displayName,
 			"release_date": "2024-01-01", "attachment": false,
-			"reasoning": false, "temperature": true, "tool_call": true,
+			"reasoning": reasoning, "temperature": true, "tool_call": true,
 			"cost":   map[string]any{"input": 0, "output": 0},
 			"limit":  map[string]any{"context": 1024000, "output": output},
 			"status": "active", "options": map[string]any{},
@@ -157,31 +201,6 @@ func syncAICTCModels(state localState) {
 		return
 	}
 	_ = writeFileSync0600(state.configPath, out)
-}
-
-// desktopPkgTypes reads the active package list from the paired desktop's
-// workspace engine.json, which is where desktop persists the pkg-types header
-// value. Falls back to FREE when unavailable.
-func desktopPkgTypes() []string {
-	if desktopConfigPath == "" {
-		return []string{"FREE"}
-	}
-	matches, err := filepath.Glob(filepath.Join(filepath.Dir(desktopConfigPath), "workspaces", "*", "engine.json"))
-	if err == nil {
-		for _, path := range matches {
-			raw, err := readFileLimited(path, 16<<20)
-			if err != nil {
-				continue
-			}
-			var cfg struct {
-				PkgTypes []string `json:"pkg_types"`
-			}
-			if json.Unmarshal(raw, &cfg) == nil && len(cfg.PkgTypes) > 0 {
-				return cfg.PkgTypes
-			}
-		}
-	}
-	return []string{"FREE"}
 }
 
 // modelStore renders the engine's provider catalog as an ACP configOptions

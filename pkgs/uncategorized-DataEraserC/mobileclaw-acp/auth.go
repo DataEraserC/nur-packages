@@ -3,11 +3,8 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/rand"
 	"crypto/rsa"
-	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
@@ -42,19 +39,8 @@ var managerBase = func() string {
 	return "https://zhenze-huhehaote.cmecloud.cn/desktop/manager"
 }()
 
-const desktopTokenSalt = "cmclaw-desktop-token-encryption-salt-v1"
-
-var desktopConfigPath = func() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(home, ".config", "com.cmss.mobileclaw-desktop", "config.json")
-}()
-
 // storedToken is the bridge's own credential file (0600, temp+rename). It is
-// the only place the bridge's login state lives; the desktop client's
-// config.json is only ever read, never written.
+// the only place the bridge's login state lives.
 type storedToken struct {
 	AccessToken  string `json:"accessToken"`
 	RefreshToken string `json:"refreshToken,omitempty"`
@@ -76,11 +62,6 @@ func tokenSource(state localState) (string, string) {
 			return st.AccessToken, "bridge login (mobileclaw-acp --login)"
 		}
 		return "expired:" + st.AccessToken, "bridge login (expired, run mobileclaw-acp --login)"
-	}
-	if desktopConfigPath != "" {
-		if token, err := desktopConfigToken(); err == nil && token != "" {
-			return token, "desktop login (~/.config/com.cmss.mobileclaw-desktop)"
-		}
 	}
 	return "", "not logged in (run mobileclaw-acp --login)"
 }
@@ -118,106 +99,6 @@ func writeTokenStore(state localState, st storedToken) error {
 		return err
 	}
 	return writeFileSync0600(state.tokenPath, encoded)
-}
-
-// desktopConfigToken reads (and decrypts) the desktop client's saved token.
-// Same file, same layout the engine reads through DesktopConfig; the bridge
-// never writes it.
-func desktopConfigToken() (string, error) {
-	if desktopConfigPath == "" {
-		return "", errors.New("no home directory")
-	}
-	raw, err := readFileLimited(desktopConfigPath, 1<<20)
-	if err != nil {
-		return "", err
-	}
-	var cfg struct {
-		Token             string `json:"token"`
-		RefreshToken      string `json:"refreshToken"`
-		SystemFingerprint string `json:"systemFingerprint"`
-	}
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return "", err
-	}
-	if cfg.Token == "" {
-		return "", errors.New("desktop config has no token")
-	}
-	if strings.HasPrefix(cfg.Token, "eyJ") {
-		return cfg.Token, nil
-	}
-	if cfg.SystemFingerprint == "" {
-		return "", errors.New("encrypted desktop token without fingerprint")
-	}
-	return decryptDesktopToken(cfg.Token, cfg.SystemFingerprint)
-}
-
-// decryptDesktopToken mirrors the desktop's encryptToken: AES-256-GCM over
-// sha256(systemFingerprint + salt), wire format base64(iv || ciphertext || tag).
-func decryptDesktopToken(encoded, fingerprint string) (string, error) {
-	data, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil {
-		return "", err
-	}
-	const ivLen, tagLen = 12, 16
-	if len(data) < ivLen+tagLen+1 {
-		return "", errors.New("ciphertext too short")
-	}
-	key := sha256.Sum256(append([]byte(fingerprint), desktopTokenSalt...))
-	block, err := aes.NewCipher(key[:])
-	if err != nil {
-		return "", err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", err
-	}
-	iv, body := data[:ivLen], data[ivLen:len(data)-tagLen]
-	plain, err := gcm.Open(nil, iv, append(bytes.Clone(body), data[len(data)-tagLen:]...), nil)
-	if err != nil {
-		return "", err
-	}
-	return string(plain), nil
-}
-
-// encryptDesktopToken is the inverse of decryptDesktopToken: the engine's
-// DesktopConfig only reads token from the desktop config file, so the bridge
-// writes its own (valid) token into a private config copy with the same
-// fingerprint-derived key.
-func encryptDesktopToken(token, fingerprint string) (string, error) {
-	key := sha256.Sum256(append([]byte(fingerprint), desktopTokenSalt...))
-	block, err := aes.NewCipher(key[:])
-	if err != nil {
-		return "", err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", err
-	}
-	iv := make([]byte, gcm.NonceSize())
-	if _, err := io.ReadFull(rand.Reader, iv); err != nil {
-		return "", err
-	}
-	sealed := gcm.Seal(nil, iv, []byte(token), nil)
-	return base64.StdEncoding.EncodeToString(append(iv, sealed...)), nil
-}
-
-// desktopAIProvider returns the provider the paired desktop is subscribed to;
-// refresh bodies need it to bind the token to CIDC-RP-48 benefits.
-func desktopAIProvider() string {
-	if desktopConfigPath == "" {
-		return "CIDC-RP-48"
-	}
-	raw, err := readFileLimited(desktopConfigPath, 1<<20)
-	if err != nil {
-		return "CIDC-RP-48"
-	}
-	var cfg struct {
-		AIProvider string `json:"aiProvider"`
-	}
-	if json.Unmarshal(raw, &cfg) != nil || cfg.AIProvider == "" {
-		return "CIDC-RP-48"
-	}
-	return cfg.AIProvider
 }
 
 // --- QR login -----------------------------------------------------------------
@@ -741,9 +622,8 @@ func renderTerminalQR(pngBase64 string) error {
 
 // --- token refresh --------------------------------------------------------------
 
-// refreshIfNeeded swaps a near-expiry bridge token for a fresh one. Desktop
-// tokens are left alone: the desktop client refreshes its own file and the
-// engine re-reads it per request.
+// refreshIfNeeded swaps a near-expiry bridge token for a fresh one. The bridge
+// is the sole token source, so this is the only place the credential rotates.
 func refreshIfNeeded(state localState, force ...bool) {
 	st, err := readTokenStore(state)
 	if err != nil || st.RefreshToken == "" || st.AccessToken == "" {
@@ -765,7 +645,7 @@ func refreshIfNeeded(state localState, force ...bool) {
 	if st.UserID == "" {
 		st.UserID = lookupSingleUserSubject(st.AccessToken)
 		if st.UserID == "" {
-			if renewed, err := swapToken(state, st, device, map[string]any{"aiProvider": desktopAIProvider()}); err == nil {
+			if renewed, err := swapToken(state, st, device, map[string]any{"aiProvider": aictcProviderID}); err == nil {
 				st = renewed // may already carry userSubject.userId
 				if st.UserID == "" {
 					st.UserID = lookupSingleUserSubject(st.AccessToken)
@@ -776,7 +656,7 @@ func refreshIfNeeded(state localState, force ...bool) {
 	// The desktop binds the refreshed token to its aiProvider in the same
 	// request (second refresh of its bootstrap). Without it the token answers
 	// ordinary models but CIDC-RP-48 gateways reject it with 401.
-	extra := map[string]any{"aiProvider": desktopAIProvider()}
+	extra := map[string]any{"aiProvider": aictcProviderID}
 	if st.UserID != "" {
 		extra["userId"] = st.UserID
 	}

@@ -2,10 +2,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -484,7 +480,12 @@ func TestSyncAICTCModelsAddsAllGatewayModelsAndMarksFree(t *testing.T) {
 
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "engine.json")
-	if err := writeFileSync0600(configPath, []byte(`{"model":"ecloud-desktop/glm-4.6v","provider":{"ecloud-desktop":{"models":{}}}}`)); err != nil {
+	// minimax-m2.5 already exists with a gateway-sized 128-token output cap;
+	// the sync must rewrite it to the 32768 floor instead of skipping it.
+	seed := `{"model":"ecloud-desktop/glm-4.6v","provider":{"ecloud-desktop":{"models":{}},` +
+		`"CIDC-RP-48":{"models":{"minimax-m2.5":{"id":"minimax-m2.5","name":"minimax-m2.5",` +
+		`"reasoning":false,"limit":{"context":1024000,"output":128}}}}}}`
+	if err := writeFileSync0600(configPath, []byte(seed)); err != nil {
 		t.Fatal(err)
 	}
 	state := localState{configPath: configPath, tokenPath: filepath.Join(dir, "token.json")}
@@ -498,7 +499,7 @@ func TestSyncAICTCModelsAddsAllGatewayModelsAndMarksFree(t *testing.T) {
 		Model    string   `json:"model"`
 		PkgTypes []string `json:"pkg_types"`
 		Provider map[string]struct {
-			Models map[string]any `json:"models"`
+			Models map[string]map[string]any `json:"models"`
 		} `json:"provider"`
 	}
 	if err := json.Unmarshal(raw, &cfg); err != nil {
@@ -510,13 +511,23 @@ func TestSyncAICTCModelsAddsAllGatewayModelsAndMarksFree(t *testing.T) {
 			t.Fatalf("CIDC models missing %q: %v", want, models)
 		}
 	}
-	free, _ := models["glm-5.3"].(map[string]any)
-	if free["name"] != "glm-5.3 (FREE)" {
-		t.Fatalf("FREE marker missing: %v", free)
+	if models["glm-5.3"]["name"] != "glm-5.3 (FREE)" {
+		t.Fatalf("FREE marker missing: %v", models["glm-5.3"])
 	}
-	paid, _ := models["minimax-m2.5"].(map[string]any)
-	if paid["name"] != "minimax-m2.5" {
-		t.Fatalf("non-FREE model was marked: %v", paid)
+	if models["minimax-m2.5"]["name"] != "minimax-m2.5" {
+		t.Fatalf("non-FREE model was marked: %v", models["minimax-m2.5"])
+	}
+	if reasoning, _ := models["deepseek-v4.1-flash"]["reasoning"].(bool); !reasoning {
+		t.Fatalf("deepseek-v4.1-flash must be marked as reasoning: %v", models["deepseek-v4.1-flash"])
+	}
+	// Every model's output cap must be at least the 32768 floor, including the
+	// pre-existing minimax entry that carried 128.
+	for name, model := range models {
+		limit, _ := model["limit"].(map[string]any)
+		output, _ := limit["output"].(float64)
+		if output < minModelOutputLimit {
+			t.Fatalf("%s limit.output = %v, want >= %d", name, output, minModelOutputLimit)
+		}
 	}
 	if _, ok := cfg.Provider["ecloud-desktop"]; !ok {
 		t.Fatal("existing provider was dropped")
@@ -977,46 +988,6 @@ func TestEngineDeathEndsActiveTurn(t *testing.T) {
 	}
 }
 
-func TestDesktopConfigTokenDecryptRoundtrip(t *testing.T) {
-	fingerprint := strings.Repeat("ab", 32)
-	token := "eyJhbGciOiJub25lIn0.payload"
-	encrypted, err := encryptForTest(token, fingerprint)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := decryptDesktopToken(encrypted, fingerprint)
-	if err != nil {
-		t.Fatalf("decrypt failed: %v", err)
-	}
-	if got != token {
-		t.Fatalf("roundtrip mismatch: %q vs %q", got, token)
-	}
-	if _, err := decryptDesktopToken(encrypted, strings.Repeat("cd", 32)); err == nil {
-		t.Fatal("wrong fingerprint must fail to decrypt")
-	}
-}
-
-// encryptForTest mirrors the desktop's encryptToken (base64(iv||ct||tag)).
-func encryptForTest(token, fingerprint string) (string, error) {
-	key := sha256Sum(append([]byte(fingerprint), desktopTokenSalt...))
-	block, err := aesNewCipher(key)
-	if err != nil {
-		return "", err
-	}
-	gcm, err := cipherNewGCM(block)
-	if err != nil {
-		return "", err
-	}
-	iv := make([]byte, 12)
-	if _, err := randRead(iv); err != nil {
-		return "", err
-	}
-	sealed := gcm.Seal(nil, iv, []byte(token), nil)
-	body := sealed[:len(sealed)-16]
-	tag := sealed[len(sealed)-16:]
-	return base64.StdEncoding.EncodeToString(append(append(iv, body...), tag...)), nil
-}
-
 func TestMaterializeEngineTokenWritesProviderKeys(t *testing.T) {
 	dir := t.TempDir()
 	state := localState{configPath: filepath.Join(dir, "engine.json")}
@@ -1065,10 +1036,53 @@ func TestMaterializeEngineTokenWritesProviderKeys(t *testing.T) {
 	}
 }
 
+// A fresh state root whose only credential is a bridge token (there is no
+// desktop config anywhere) must still produce a fully stamped engine.json:
+// tokenSource yields the bridge token and materializeEngineToken writes it to
+// every provider, CIDC-RP-48 included. This is the plumbing serveACP runs
+// before startEngine; the removed desktop-config dependency used to make this
+// path fail, leaving CIDC-RP-48 without an apiKey and every prompt a 401.
+func TestFreshRootBridgeTokenStampsEngineAuth(t *testing.T) {
+	t.Setenv("MOBILECLAW_ACP_TOKEN", "bridge-only-token")
+	dir := t.TempDir()
+	state := localState{
+		home:       dir,
+		configPath: filepath.Join(dir, "engine.json"),
+		tokenPath:  filepath.Join(dir, "bridge", "token.json"),
+	}
+	token, source := tokenSource(state)
+	if token != "bridge-only-token" {
+		t.Fatalf("tokenSource = %q (%s), want the bridge token", token, source)
+	}
+	if strings.HasPrefix(token, "expired:") {
+		t.Fatalf("fresh bridge token must not be expired: %q", token)
+	}
+	if err := materializeEngineToken(state, token); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(state.configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Provider map[string]struct {
+			Options map[string]string `json:"options"`
+		} `json:"provider"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatalf("bad engine.json: %s", raw)
+	}
+	for _, id := range engineTokenProviders {
+		if cfg.Provider[id].Options["apiKey"] != "bridge-only-token" {
+			t.Fatalf("provider %s not stamped from a bridge-only token: %v", id, cfg.Provider)
+		}
+	}
+}
+
 // tokenSource returns an expired bridge token with an "expired:" prefix.
 // serveACP once stamped that garbage string into engine.json verbatim, and
 // the engine then failed every request with 401 "Invalid token". The expired
-// path must instead clear the stamp so the paired desktop login can win.
+// path must instead clear the stamp so a stale token does not keep failing.
 func TestClearEngineTokenRemovesStampedKeys(t *testing.T) {
 	dir := t.TempDir()
 	state := localState{configPath: filepath.Join(dir, "engine.json")}
@@ -1240,18 +1254,6 @@ func TestManagerEncryptRSA(t *testing.T) {
 		t.Fatal("PKCS1 v1.5 encryption must be randomized per call")
 	}
 }
-
-// test crypto shims keep the imports honest in this file.
-func sha256Sum(data []byte) []byte {
-	sum := sha256.Sum256(data)
-	return sum[:]
-}
-
-func aesNewCipher(key []byte) (cipher.Block, error) { return aes.NewCipher(key) }
-
-func cipherNewGCM(block cipher.Block) (cipher.AEAD, error) { return cipher.NewGCM(block) }
-
-func randRead(b []byte) (int, error) { return rand.Read(b) }
 
 // The compact QR renders the login URL itself, module-granular, so it fits a
 // normal terminal (the vendor PNG at one cell per pixel needs 488 columns).
@@ -1605,68 +1607,6 @@ func TestEnsureEngineDefaultModel(t *testing.T) {
 
 // A refresh without userId drops the vendor's identity binding, so
 // refreshIfNeeded must carry the stored account (or look it up) in the body.
-func TestEncryptDesktopTokenRoundTrip(t *testing.T) {
-	const token, fingerprint = "eyJhbGciOiJSUzI1NiJ9.payload", "fp-123"
-	encoded, err := encryptDesktopToken(token, fingerprint)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := decryptDesktopToken(encoded, fingerprint)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != token {
-		t.Fatalf("round-trip token = %q, want %q", got, token)
-	}
-}
-
-func TestPrepareEngineDesktopConfigUsesBridgeToken(t *testing.T) {
-	dir := t.TempDir()
-	old := desktopConfigPath
-	desktopConfigPath = filepath.Join(dir, "desktop-config.json")
-	t.Cleanup(func() { desktopConfigPath = old })
-	const token = "eyJhbGciOiJSUzI1NiJ9.bridge-token"
-	encrypted, err := encryptDesktopToken(token, "fp-xyz")
-	if err != nil {
-		t.Fatal(err)
-	}
-	source := map[string]any{
-		"token": encrypted, "refreshToken": "old", "systemFingerprint": "fp-xyz",
-		"aiProvider": "CIDC-RP-48", "workspaceMode": "personal",
-	}
-	raw, _ := json.Marshal(source)
-	if err := writeFileSync0600(desktopConfigPath, raw); err != nil {
-		t.Fatal(err)
-	}
-	state := localState{home: dir}
-	home, err := prepareEngineDesktopConfig(state, token)
-	if err != nil {
-		t.Fatal(err)
-	}
-	copyPath := filepath.Join(home, ".config", "com.cmss.mobileclaw-desktop", "config.json")
-	got, err := readFileLimited(copyPath, 1<<20)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var cfg struct {
-		Token      string `json:"token"`
-		AIProvider string `json:"aiProvider"`
-	}
-	if err := json.Unmarshal(got, &cfg); err != nil {
-		t.Fatal(err)
-	}
-	plain, err := decryptDesktopToken(cfg.Token, "fp-xyz")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if plain != token {
-		t.Fatalf("engine desktop token = %q, want bridge token", plain)
-	}
-	if cfg.AIProvider != "CIDC-RP-48" {
-		t.Fatalf("aiProvider = %q", cfg.AIProvider)
-	}
-}
-
 func TestRefreshIfNeededCarriesUserID(t *testing.T) {
 	state := bindFixtureState(t)
 	prev := managerBase

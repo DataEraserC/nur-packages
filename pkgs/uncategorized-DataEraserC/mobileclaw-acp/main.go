@@ -26,12 +26,11 @@ var (
 // OpenCode-shaped storage (sessions, auth, config, logs) stays inside the
 // account or instance that owns it.
 type localState struct {
-	home        string // bridge state root
-	engineRoot  string // XDG_* root handed to the engine process
-	configPath  string // MOBILECLAW_CONFIG_PATH (engine.json)
-	tokenPath   string // bridge-owned token store
-	logDir      string
-	desktopHome string // OPENCODE_TEST_HOME: private desktop config copy for the engine
+	home       string // bridge state root
+	engineRoot string // XDG_* root handed to the engine process
+	configPath string // MOBILECLAW_CONFIG_PATH (engine.json)
+	tokenPath  string // bridge-owned token store
+	logDir     string
 }
 
 func main() {
@@ -150,10 +149,9 @@ USAGE:
 STATE:
   Multi-instance runs keep state under the instance HOME (~/.mobileclaw-acp).
   Direct runs keep state under $XDG_STATE_HOME/mobileclaw-acp, independent
-  from both the desktop client and other accounts. MOBILECLAW_ACP_HOME
-  overrides the root. Login tokens live in <root>/bridge/token.json; the
-  desktop client's own ~/.config/com.cmss.mobileclaw-desktop/config.json is
-  reused read-only when it holds a valid token.`)
+  from other accounts. MOBILECLAW_ACP_HOME overrides the root. Login tokens
+  live in <root>/bridge/token.json; the bridge authenticates only through that
+  store or MOBILECLAW_ACP_TOKEN.`)
 }
 
 func fatal(err error) {
@@ -289,46 +287,6 @@ func withEnv(env []string, key, value string) []string {
 	return append(out, prefix+value)
 }
 
-// prepareEngineDesktopConfig gives the engine a DesktopConfig it can read
-// without touching the paired desktop's read-only config file. The engine's
-// CIDC-RP-48 routes use that token, so it must be the bridge's freshly
-// refreshed one rather than the desktop's stale copy.
-func prepareEngineDesktopConfig(state localState, token string) (string, error) {
-	if desktopConfigPath == "" || token == "" || strings.HasPrefix(token, "expired:") {
-		return "", errors.New("no usable token for the engine desktop config")
-	}
-	raw, err := readFileLimited(desktopConfigPath, 1<<20)
-	if err != nil {
-		return "", err
-	}
-	var cfg map[string]any
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return "", err
-	}
-	fingerprint, _ := cfg["systemFingerprint"].(string)
-	if fingerprint == "" {
-		return "", errors.New("desktop config has no systemFingerprint")
-	}
-	encrypted, err := encryptDesktopToken(token, fingerprint)
-	if err != nil {
-		return "", err
-	}
-	cfg["token"] = encrypted
-	home := filepath.Join(state.home, "desktop-config-home")
-	dir := filepath.Join(home, ".config", "com.cmss.mobileclaw-desktop")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
-	out, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return "", err
-	}
-	if err := writeFileSync0600(filepath.Join(dir, "config.json"), out); err != nil {
-		return "", err
-	}
-	return home, nil
-}
-
 func serveACP(state localState, resumeID string, args []string) error {
 	if len(args) > 0 {
 		return fmt.Errorf("unexpected arguments after --acp: %s", strings.Join(args, " "))
@@ -342,26 +300,21 @@ func serveACP(state localState, resumeID string, args []string) error {
 	// model picker. Non-fatal when offline or logged out.
 	syncAICTCModels(state)
 
-	// Token plumbing: the desktop client's own login is read by the engine
-	// itself (DesktopConfig), so it needs no wiring. A bridge-owned token
-	// (token.json or MOBILECLAW_ACP_TOKEN) is stamped into the workspace
-	// engine.json instead, because the engine only falls back to
-	// DesktopConfig when no provider apiKey is configured. An expired bridge
-	// token must NOT be stamped — tokenSource returns it with an "expired:"
-	// prefix, and stamping that string is what produced the engine's
-	// 401 "Invalid token" (2026-11-29): clear the stale stamp instead, so a
-	// paired desktop login can take over.
-	token, source := tokenSource(state)
+	// The engine authenticates only through provider.options.apiKey; it has
+	// no desktop config to fall back to. Stamp the bridge token into the
+	// workspace engine.json on every start. An expired bridge token must NOT
+	// be stamped — tokenSource returns it with an "expired:" prefix, and
+	// stamping that string is what produced the engine's 401 "Invalid token"
+	// (2026-11-29): clear the stale stamp instead and prompt for a re-login.
+	token, _ := tokenSource(state)
 	switch {
 	case token == "":
 		fmt.Fprintln(os.Stderr, "mobileclaw-acp: no login token; prompts will fail until `mobileclaw-acp --login`")
 	case strings.HasPrefix(token, "expired:"):
-		fmt.Fprintln(os.Stderr, "mobileclaw-acp: bridge token expired; run `mobileclaw-acp --login <method>` — the paired desktop login, if any, takes over")
+		fmt.Fprintln(os.Stderr, "mobileclaw-acp: bridge token expired; run `mobileclaw-acp --login <method>`")
 		if err := clearEngineToken(state); err != nil {
 			return err
 		}
-	case source == "desktop login (~/.config/com.cmss.mobileclaw-desktop)":
-		// engine reads it natively
 	default:
 		if err := materializeEngineToken(state, token); err != nil {
 			return err
@@ -370,11 +323,6 @@ func serveACP(state localState, resumeID string, args []string) error {
 
 	if err := ensureEngineDefaultModel(state); err != nil {
 		fmt.Fprintln(os.Stderr, "mobileclaw-acp: engine default model bootstrap failed:", err)
-	}
-	if home, err := prepareEngineDesktopConfig(state, token); err != nil {
-		fmt.Fprintln(os.Stderr, "mobileclaw-acp: engine desktop config copy failed:", err)
-	} else {
-		state.desktopHome = home
 	}
 
 	engine, err := startEngine(state)
@@ -408,10 +356,11 @@ func serveACP(state localState, resumeID string, args []string) error {
 }
 
 // clearEngineToken removes a previously stamped provider apiKey from
-// engine.json, so the engine stops using a stale bridge token and falls back
-// to DesktopConfig — the paired desktop login, when it holds one. It is the
-// counterpart of materializeEngineToken for the expired-token path: leaving
-// the old stamp in place would keep the dead token winning over DesktopConfig.
+// engine.json, so the engine stops using a stale bridge token. The engine has
+// no DesktopConfig fallback — the bridge is the sole token source — so a dead
+// stamp would otherwise keep failing every request; clearing it makes the next
+// run prompt for `mobileclaw-acp --login`. It is the counterpart of
+// materializeEngineToken for the expired-token path.
 func clearEngineToken(state localState) error {
 	raw, err := readFileLimited(state.configPath, 16<<20)
 	if err != nil {
@@ -454,12 +403,11 @@ func clearEngineToken(state localState) error {
 }
 
 // engineTokenProviders are the provider entries that carry the bridge token
-// as an explicit apiKey. The CIDC gateway provider must be among them: a
-// bridge-only login has no desktop config for the engine to read, and
-// CIDC-RP-48's route only falls back to DesktopConfig when apiKey is absent,
-// so a freshly logged-in instance got 401 "missing token" on every prompt
-// (2026-12-13). syncAICTCModels rewrites the CIDC entry, so the stamp has to
-// run after it on every start.
+// as an explicit apiKey. The CIDC gateway provider must be among them: the
+// engine authenticates only through this apiKey (there is no desktop config),
+// so a freshly logged-in instance otherwise got 401 "missing token" on every
+// prompt (2026-12-13). syncAICTCModels rewrites the CIDC entry, so the stamp
+// has to run after it on every start.
 var engineTokenProviders = []string{"ecloud-desktop", "ecloud", aictcProviderID}
 
 // materializeEngineToken stamps a bridge-owned token into engine.json as the
