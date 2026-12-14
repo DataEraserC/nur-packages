@@ -1,0 +1,7 @@
+{
+  "version": "2.40.2",
+  "x86_64-linux": {
+    "url": "https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao_cli/2.40.2/doubao-cli-2.40.2-linux-x64-signed.tar.gz",
+    "hash": "sha256-Emb6AMTdA9cLeMESFmYWuvBqfcz8fyF6Av11jI9nmX8="
+  }
+}
