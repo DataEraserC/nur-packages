@@ -4,6 +4,10 @@
   fetchurl,
   fetchNpmDeps,
   nodejs_24,
+  node-gyp,
+  pkg-config,
+  python3,
+  vips,
   lobsteraiSrc,
 }:
 # Builds the dsh (DeepSeek Harness) runtime that LobsterAI embeds, mirroring
@@ -72,7 +76,14 @@ stdenv.mkDerivation (finalAttrs: {
     runHook postUnpack
   '';
 
-  nativeBuildInputs = [ nodejs_24 ];
+  nativeBuildInputs = [
+    nodejs_24
+    node-gyp
+    pkg-config
+    python3
+  ];
+
+  buildInputs = [ vips ];
 
   postPatch = pkgOverlay;
 
@@ -92,6 +103,15 @@ stdenv.mkDerivation (finalAttrs: {
     # install scripts would try to reach the network in the sandbox.
     npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error
     patchShebangs node_modules || true
+
+    export SHARP_FORCE_GLOBAL_LIBVIPS=1
+    node-gyp rebuild --directory=node_modules/sharp/src --jobs="$NIX_BUILD_CORES" --nodedir=${nodejs_24}
+    rm -rf node_modules/sharp/src/build/Release/.deps \
+      node_modules/sharp/src/build/Release/obj.target \
+      node_modules/sharp/src/build/Release/node_modules \
+      node_modules/sharp/src/build/Release/nothing.a \
+      node_modules/@img/sharp-linux-x64 \
+      node_modules/@img/sharp-libvips-linux-x64
 
     runHook postBuild
   '';
