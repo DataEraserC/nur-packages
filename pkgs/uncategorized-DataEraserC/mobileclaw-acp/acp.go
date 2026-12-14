@@ -60,6 +60,11 @@ type acpProxy struct {
 
 	mu       sync.Mutex
 	sessions map[string]*sessionState
+
+	// elicitationForm records whether the client advertised form-mode
+	// elicitation in initialize. initialize and question.asked are handled on
+	// different goroutines, so the flag is guarded by mu.
+	elicitationForm bool
 }
 
 func newACPProxy(engine *Engine, state localState) *acpProxy {
@@ -112,6 +117,7 @@ func (p *acpProxy) serve(in io.Reader, out io.Writer) error {
 func (p *acpProxy) handleClientRequest(msg rpcMessage) {
 	switch msg.Method {
 	case "initialize":
+		p.setClientCapabilities(msg.Params)
 		p.answer(msg.ID, map[string]any{
 			"protocolVersion": 1,
 			"agentCapabilities": map[string]any{
@@ -582,6 +588,88 @@ func (p *acpProxy) resolvePending(id string, msg rpcMessage) {
 	close(ch)
 }
 
+// setClientCapabilities records the optional client capabilities the bridge
+// can use. Only form-mode elicitation changes behavior: it lets question asks
+// open a real form instead of a permission request.
+func (p *acpProxy) setClientCapabilities(params json.RawMessage) {
+	var request struct {
+		ClientCapabilities struct {
+			Elicitation struct {
+				Form json.RawMessage `json:"form"`
+			} `json:"elicitation"`
+		} `json:"clientCapabilities"`
+	}
+	if json.Unmarshal(params, &request) != nil {
+		return
+	}
+	form := strings.TrimSpace(string(request.ClientCapabilities.Elicitation.Form))
+	enabled := form != "" && form != "null" && form != "false"
+	p.mu.Lock()
+	p.elicitationForm = enabled
+	p.mu.Unlock()
+}
+
+func (p *acpProxy) supportsElicitationForm() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.elicitationForm
+}
+
+// elicitQuestion surfaces a single engine question as a form-mode
+// elicitation/create. Clients with an auto permission mode answer
+// session/request_permission silently, but forms always ask.
+func (p *acpProxy) elicitQuestion(sessionID string, question questionItem, toolCallID string) (selected string, cancelled bool, err error) {
+	choices := make([]map[string]any, 0, len(question.Options))
+	for _, opt := range question.Options {
+		choice := map[string]any{"const": opt.Label, "title": opt.Label}
+		if opt.Description != "" {
+			choice["description"] = opt.Description
+		}
+		choices = append(choices, choice)
+	}
+	message := question.Header
+	if message == "" {
+		message = question.Question
+	}
+	params := map[string]any{
+		"mode":      "form",
+		"sessionId": sessionID,
+		"message":   message,
+		"requestedSchema": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"answer": map[string]any{
+					"type":  "string",
+					"title": question.Question,
+					"oneOf": choices,
+				},
+			},
+			"required": []string{"answer"},
+		},
+	}
+	if toolCallID != "" {
+		params["toolCallId"] = toolCallID
+	}
+	result, rerr := p.requestClient("elicitation/create", params)
+	if rerr != nil {
+		return "", true, rerr
+	}
+	var response struct {
+		Action  string                     `json:"action"`
+		Content map[string]json.RawMessage `json:"content"`
+	}
+	if json.Unmarshal(result, &response) != nil {
+		return "", true, errors.New("malformed elicitation result")
+	}
+	if response.Action != "accept" {
+		return "", true, nil
+	}
+	if json.Unmarshal(response.Content["answer"], &selected) != nil || selected == "" {
+		return "", true, errors.New("elicitation answer missing")
+	}
+	return selected, false, nil
+}
+
 // requestPermission surfaces an engine permission/question to the ACP client
 // and maps the answer back to the engine's reply vocabulary.
 func (p *acpProxy) requestPermission(sessionID string, params map[string]any) (selected string, cancelled bool, err error) {
@@ -722,10 +810,12 @@ func (p *acpProxy) handlePermissionAsk(req permissionRequest) {
 	_, _ = p.engine.do("POST", "/permission/"+req.ID+"/reply", map[string]any{"reply": reply})
 }
 
-// handleQuestionAsk maps a single-question ask onto request_permission with
-// the question's options as choices. Multi-question prompts and custom input
-// have no ACP representation, so they are rejected (the model falls back to
-// making its own assumption).
+// handleQuestionAsk maps a single-question ask onto ACP. When the client
+// advertised form elicitation, the question opens an elicitation/create form,
+// which clients show even in auto permission mode. Otherwise it falls back to
+// request_permission with the question's options as choices. Multi-question
+// prompts and custom input have no equivalent here, so they are rejected (the
+// model falls back to making its own assumption).
 func (p *acpProxy) handleQuestionAsk(req questionRequest) {
 	st := p.lookup(req.SessionID)
 	if st == nil || len(req.Questions) != 1 {
@@ -733,6 +823,16 @@ func (p *acpProxy) handleQuestionAsk(req questionRequest) {
 		return
 	}
 	question := req.Questions[0]
+	if p.supportsElicitationForm() {
+		selected, cancelled, err := p.elicitQuestion(req.SessionID, question, st.lastToolCallID())
+		if err != nil || cancelled || selected == "" {
+			_, _ = p.engine.do("POST", "/question/"+req.ID+"/reject", map[string]any{})
+			return
+		}
+		body := map[string]any{"answers": [][]string{{selected}}}
+		_, _ = p.engine.do("POST", "/question/"+req.ID+"/reply", body)
+		return
+	}
 	options := make([]map[string]any, 0, len(question.Options)+1)
 	for _, opt := range question.Options {
 		name := opt.Label

@@ -932,6 +932,9 @@ func TestPermissionAskMapsToRequestPermissionAndReply(t *testing.T) {
 
 func TestQuestionAskSingleQuestionRepliesWithLabel(t *testing.T) {
 	bed := newTestBed(t)
+	bed.request("init-1", "initialize", map[string]any{
+		"protocolVersion": 1, "clientCapabilities": map[string]any{},
+	})
 	ses := bed.request("sn-1", "session/new", map[string]any{"cwd": "/work"})
 	sesID, _ := ses["result"].(map[string]any)["sessionId"].(string)
 
@@ -939,8 +942,9 @@ func TestQuestionAskSingleQuestionRepliesWithLabel(t *testing.T) {
 	bed.fe.permReplies.bodies = nil
 	bed.fe.permReplies.mu.Unlock()
 
+	bed.from = bed.client.count()
 	go func() {
-		line := bed.client.waitForFrom(bed.t, 0, func(line string) bool {
+		line := bed.client.waitForFrom(bed.t, bed.from, func(line string) bool {
 			return strings.Contains(line, "session/request_permission")
 		}, 10*time.Second)
 		var msg map[string]any
@@ -974,6 +978,147 @@ func TestQuestionAskSingleQuestionRepliesWithLabel(t *testing.T) {
 	answers, _ := reply["answers"].([]any)
 	if len(answers) != 1 || answers[0].([]any)[0] != "方案 A" {
 		t.Fatalf("question reply = %v, want [[方案 A]]", reply)
+	}
+	if bed.hasFrame(bed.from, func(line string) bool { return strings.Contains(line, "elicitation/create") }) {
+		t.Fatal("client without elicitation capability must not receive elicitation/create")
+	}
+}
+
+func TestQuestionAskUsesElicitationFormWhenAdvertised(t *testing.T) {
+	bed := newTestBed(t)
+	bed.request("init-1", "initialize", map[string]any{
+		"protocolVersion": 1,
+		"clientCapabilities": map[string]any{
+			"elicitation": map[string]any{"form": map[string]any{}},
+		},
+	})
+	ses := bed.request("sn-1", "session/new", map[string]any{"cwd": "/work"})
+	sesID, _ := ses["result"].(map[string]any)["sessionId"].(string)
+
+	bed.fe.permReplies.mu.Lock()
+	bed.fe.permReplies.bodies = nil
+	bed.fe.permReplies.mu.Unlock()
+
+	bed.from = bed.client.count()
+	go func() {
+		line := bed.client.waitForFrom(bed.t, bed.from, func(line string) bool {
+			return strings.Contains(line, "elicitation/create")
+		}, 10*time.Second)
+		var msg map[string]any
+		if json.Unmarshal([]byte(line), &msg) != nil {
+			return
+		}
+		params, _ := msg["params"].(map[string]any)
+		if params["mode"] != "form" {
+			t.Errorf("elicitation mode = %v, want form", params["mode"])
+		}
+		if params["sessionId"] != sesID {
+			t.Errorf("elicitation sessionId = %v, want %s", params["sessionId"], sesID)
+		}
+		if params["message"] != "方案" {
+			t.Errorf("elicitation message = %v, want 方案", params["message"])
+		}
+		schema, _ := params["requestedSchema"].(map[string]any)
+		properties, _ := schema["properties"].(map[string]any)
+		answer, _ := properties["answer"].(map[string]any)
+		if answer["title"] != "选哪个方案?" {
+			t.Errorf("answer title = %v, want 选哪个方案?", answer["title"])
+		}
+		oneOf, _ := answer["oneOf"].([]any)
+		if len(oneOf) != 2 {
+			t.Errorf("answer oneOf = %v, want 2 choices", oneOf)
+		} else {
+			first, _ := oneOf[0].(map[string]any)
+			if first["const"] != "方案 A" || first["title"] != "方案 A" || first["description"] != "快" {
+				t.Errorf("first choice = %v, want 方案 A/快", first)
+			}
+		}
+		required, _ := schema["required"].([]any)
+		if len(required) != 1 || required[0] != "answer" {
+			t.Errorf("required = %v, want [answer]", required)
+		}
+		id, _ := msg["id"].(string)
+		bed.client.send(map[string]any{
+			"jsonrpc": "2.0", "id": id,
+			"result": map[string]any{"action": "accept", "content": map[string]any{"answer": "方案 B"}},
+		})
+	}()
+
+	bed.emit(eventJSON("question.asked", map[string]any{
+		"id": "q-2", "sessionID": sesID,
+		"questions": []map[string]any{{
+			"question": "选哪个方案?",
+			"header":   "方案",
+			"options": []map[string]any{
+				{"label": "方案 A", "description": "快"},
+				{"label": "方案 B", "description": "稳"},
+			},
+		}},
+	}))
+
+	deadline := time.Now().Add(5 * time.Second)
+	for bed.fe.permReplies.count() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	reply := bed.fe.permReplies.last(t)
+	answers, _ := reply["answers"].([]any)
+	if len(answers) != 1 || answers[0].([]any)[0] != "方案 B" {
+		t.Fatalf("question reply = %v, want [[方案 B]]", reply)
+	}
+	if bed.hasFrame(bed.from, func(line string) bool {
+		return strings.Contains(line, "session/request_permission")
+	}) {
+		t.Fatal("elicitation-capable client must not receive session/request_permission")
+	}
+}
+
+func TestQuestionAskElicitationDeclineRejects(t *testing.T) {
+	bed := newTestBed(t)
+	bed.request("init-1", "initialize", map[string]any{
+		"protocolVersion": 1,
+		"clientCapabilities": map[string]any{
+			"elicitation": map[string]any{"form": map[string]any{}},
+		},
+	})
+	ses := bed.request("sn-1", "session/new", map[string]any{"cwd": "/work"})
+	sesID, _ := ses["result"].(map[string]any)["sessionId"].(string)
+
+	bed.fe.permReplies.mu.Lock()
+	bed.fe.permReplies.bodies = nil
+	bed.fe.permReplies.mu.Unlock()
+
+	bed.from = bed.client.count()
+	go func() {
+		line := bed.client.waitForFrom(bed.t, bed.from, func(line string) bool {
+			return strings.Contains(line, "elicitation/create")
+		}, 10*time.Second)
+		var msg map[string]any
+		if json.Unmarshal([]byte(line), &msg) != nil {
+			return
+		}
+		id, _ := msg["id"].(string)
+		bed.client.send(map[string]any{
+			"jsonrpc": "2.0", "id": id,
+			"result": map[string]any{"action": "decline"},
+		})
+	}()
+
+	bed.emit(eventJSON("question.asked", map[string]any{
+		"id": "q-3", "sessionID": sesID,
+		"questions": []map[string]any{{
+			"question": "选哪个方案?",
+			"header":   "方案",
+			"options":  []map[string]any{{"label": "方案 A"}},
+		}},
+	}))
+
+	deadline := time.Now().Add(5 * time.Second)
+	for bed.fe.permReplies.count() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	reply := bed.fe.permReplies.last(t)
+	if len(reply) != 0 {
+		t.Fatalf("declined elicitation should reject the question, got %v", reply)
 	}
 }
 

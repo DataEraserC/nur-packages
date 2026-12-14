@@ -49,19 +49,21 @@ type permissionRequest struct {
 	} `json:"tool"`
 }
 
+type questionItem struct {
+	Question string `json:"question"`
+	Header   string `json:"header"`
+	Options  []struct {
+		Label       string `json:"label"`
+		Description string `json:"description"`
+	} `json:"options"`
+	Multiple bool `json:"multiple"`
+	Custom   bool `json:"custom"`
+}
+
 type questionRequest struct {
-	ID        string `json:"id"`
-	SessionID string `json:"sessionID"`
-	Questions []struct {
-		Question string `json:"question"`
-		Header   string `json:"header"`
-		Options  []struct {
-			Label       string `json:"label"`
-			Description string `json:"description"`
-		} `json:"options"`
-		Multiple bool `json:"multiple"`
-		Custom   bool `json:"custom"`
-	} `json:"questions"`
+	ID        string         `json:"id"`
+	SessionID string         `json:"sessionID"`
+	Questions []questionItem `json:"questions"`
 }
 
 // sessionState holds per-session translation state: which engine messages are
