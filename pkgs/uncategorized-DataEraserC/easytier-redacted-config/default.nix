@@ -15,6 +15,10 @@ pkgs.easytier.overrideAttrs (old: {
   patches = (old.patches or [ ]) ++ [ ./redact-node-config.patch ];
 
   passthru = (old.passthru or { }) // {
+    # Drop nixpkgs' update script: it points at nixpkgs' own package.nix in
+    # the read-only store, so running it fails with PermissionError. Version
+    # and src follow the nixpkgs `easytier` package through flake.lock.
+    updateScript = null;
     ownPackage = true;
     aiProvenance = [
       {
