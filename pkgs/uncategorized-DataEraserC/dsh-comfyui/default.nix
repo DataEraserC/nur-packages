@@ -64,6 +64,7 @@ else
     '';
 
     installation = dshPkgs.dsh.dsh-runtime;
+    overrideDshEngineVersion = true;
 
     runtimeDeps = [ xdg-utils ];
 
