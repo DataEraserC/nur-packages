@@ -54,3 +54,23 @@ DOUBAO_CJK_FONT=$(nix build --no-link --print-out-paths nixpkgs#noto-fonts-cjk-s
 
 真实 GUI 启动无法在本仓库的构建沙箱（无显示器、无登录态安装包）内验证，故本包只保证
 构建与静态产物正确；Wine 下能否显示窗口属于运行期，需在桌面会话中实测。
+
+## Wine 前缀排错
+
+- **nixpkgs 顶层 `wine` 是 32 位 wine32，64 位 Windows 程序必须用
+  `wineWow64Packages.full`**。wine32 即使在 `WINEARCH=win64` 下也会创建 32 位前缀
+  （`system.reg` 里 `#arch=win32`），随后同环境里的 `wine` 全部报
+  `WINEARCH set to win64 but ... is a 32-bit installation`，静默安装不会执行但退出码
+  仍为 0。本包最初误用 `wine` 导致该问题，改用 `wineWow64Packages.full`
+  （`wine-wow64-11.0`，含 `lib/wine/x86_64-unix` 与 `x86_64-windows`）后解决。
+- 若已存在的前缀是 32 位（`system.reg` 中 `#arch=win32`），启动器设置
+  `WINEARCH=win64` 后每次调用 wine 都会报
+  `WINEARCH set to win64 but ... is a 32-bit installation`，随后静默安装也不会执行。
+  启动器现已检查 `system.reg` 的 `#arch=win64` 标记，把不兼容前缀移到
+  `prefix.incompatible.<时间戳>` 后重建，不会删除用户数据。
+- Wine 11 下官方安装包（9 MB 的 `doubao_client_*_ext.exe`）可用 `wine <installer> /S`
+  完成静默安装，安装到
+  `drive_c/users/<用户>/AppData/Local/Doubao/Application/`。
+- 安装后前缀里有多个 `Doubao.exe`（`Application/Doubao.exe`、`app/Doubao.exe`、
+  `app/launcher/Doubao.exe`），启动器优先选 `Application/Doubao.exe`（主入口，旁边有
+  `Doubao.ini`），找不到时才回退到任意匹配。

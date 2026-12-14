@@ -17,6 +17,15 @@ export WINEARCH=win64
 
 mkdir -p "$data" "$(dirname "$installer")"
 
+# A stale win32 prefix makes every wine call fail with
+# "WINEARCH set to win64 but ... is a 32-bit installation"; the vendor
+# installer is x86-64, so keep such a prefix aside and start clean.
+if [ -d "$prefix" ] && { [ ! -f "$prefix/system.reg" ] || ! grep -q '^#arch=win64' "$prefix/system.reg"; }; then
+	backup="$prefix.incompatible.$(date +%s)"
+	echo "现有 Wine 前缀不是 win64，已移至：$backup" >&2
+	mv "$prefix" "$backup"
+fi
+
 if [ ! -d "$prefix" ]; then
 	echo "初始化 Wine 前缀：$prefix" >&2
 	wineboot --init >/dev/null 2>&1 || true
@@ -29,7 +38,13 @@ if [ ! -d "$prefix" ]; then
 fi
 
 find_exe() {
-	find "$prefix/drive_c" -iname 'Doubao.exe' -type f 2>/dev/null | head -n1 || true
+	local app
+	app="$(find "$prefix/drive_c" -ipath '*/Application/Doubao.exe' -type f 2>/dev/null | head -n1 || true)"
+	if [ -n "$app" ]; then
+		printf '%s\n' "$app"
+	else
+		find "$prefix/drive_c" -iname 'Doubao.exe' -type f 2>/dev/null | head -n1 || true
+	fi
 }
 
 exe="$(find_exe)"

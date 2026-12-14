@@ -6,7 +6,7 @@
   copyDesktopItems,
   makeDesktopItem,
   bash,
-  wine,
+  wineWow64Packages,
   coreutils,
   findutils,
 }:
@@ -35,7 +35,7 @@ stdenv.mkDerivation (finalAttrs: {
     makeWrapper $out/libexec/doubao-desktop/launcher $out/bin/doubao-desktop \
       --prefix PATH : "${
         lib.makeBinPath [
-          wine
+          wineWow64Packages.full
           coreutils
           findutils
         ]
