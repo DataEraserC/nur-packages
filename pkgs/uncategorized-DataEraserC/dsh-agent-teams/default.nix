@@ -28,13 +28,13 @@ if inputs == null then
 else
   dshPkgs.dsh.buildDshBundle.fromPnpmWorkspace (finalAttrs: {
     pname = "dsh-agent-teams";
-    version = "0.1.33";
+    version = "0.1.34";
 
     src = fetchFromGitHub {
       owner = "NanmiCoder";
       repo = "dsh-agent-teams";
       tag = "v${finalAttrs.version}";
-      hash = "sha256-6pOoSF8kdLAk9PQlcSma+NDDB8DBYam9qqGriISL0wc=";
+      hash = "sha256-zDhxB66UdD0/f/fT4/h11f6rEYAcEbNaxJ36TXK39yk=";
     };
 
     deployPackage = "@nanmicoder/dsh-agent-teams";

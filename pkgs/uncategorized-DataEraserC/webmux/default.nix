@@ -12,17 +12,17 @@
   unstableGitUpdater,
   versionCheckHook,
   writeShellApplication,
-  webPnpmDepsHash ? "sha256-D2uM8rtbeVj0ogU5ZbBAalEYPOFMxSW490gcqgoFxw4=",
+  webPnpmDepsHash ? "sha256-QqxFao5ycr5Aped1Ru5iFmXzaKhzMs0dTsKzWPprhAg=",
   webmuxSource ? fetchFromGitHub {
     owner = "mzdluo123";
     repo = "webmux";
-    rev = "48bed05f46ef15dcd4c96bad93e17a90f4b58a24";
-    hash = "sha256-bNWl+uLuNFvoI0I9sFv6XlUGyCHjSzjA38AvaDmZ0M8=";
+    rev = "b7a18a20e738a3bc95764d8ece5dceb9b9767f84";
+    hash = "sha256-HutnHUIk5tb9PQ7idzwWdpmQub7+gsebgMS6AuUrFNo=";
   },
 }:
 
 let
-  version = "0.21.2-unstable-2026-12-13";
+  version = "0.22.0-unstable-2026-12-14";
   # `src` must stay the fetchFromGitHub FOD so nix-update/unstableGitUpdater can
   # read its outputHash and bump rev/hash on auto-update. The stale
   # `vitest: "catalog:"` specifier in web/pnpm-lock.yaml (importer "." pins the

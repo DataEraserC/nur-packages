@@ -13,13 +13,13 @@ if inputs == null then
 else
   dshPkgs.dsh.buildDshBundle.fromPnpmWorkspace (finalAttrs: {
     pname = "dsh-share";
-    version = "0.5.0";
+    version = "0.6.1";
 
     src = fetchFromGitHub {
       owner = "hellodigua";
       repo = "dsh-share";
       tag = "v${finalAttrs.version}";
-      hash = "sha256-0hQIXneC7TYw7JipaPmrCroyn1cnn+/aCDijJ0ub2OY=";
+      hash = "sha256-oV1jN/75HTUMGlubWlxnwCGMwfItMeNj/4vaeGN+kVQ=";
     };
 
     deployPackage = "dsh-share";
@@ -27,7 +27,7 @@ else
     pnpmDeps = dshPkgs.dsh.fetchPnpmDeps {
       inherit (finalAttrs) pname version src;
       fetcherVersion = 4;
-      hash = "sha256-ExGuzb6jtuS5fNWiWoUXVRHhYGPnLmwtfPBuNaV+h9Q=";
+      hash = "sha256-A1cETZng+PuD0H6MvITtzFD1AZ4Tts/4ZsBLXYvtn2g=";
     };
 
     npmDeps = null;
