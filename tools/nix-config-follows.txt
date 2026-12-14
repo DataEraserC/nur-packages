@@ -1,0 +1,7 @@
+# Inputs nix-config overrides with `inputs.<nur-DataEraserC>.inputs.<name>.follows`.
+# Their revision has to be the one nix-config's lock records, or every
+# derivation below them changes and the cache built here stops matching the
+# hosts. `nix run .#update` skips them; nix-config's `just nur-sync` copies the
+# revisions over. Keep this list in step with that flake's `follows`.
+deepseek-harness
+nixpkgs

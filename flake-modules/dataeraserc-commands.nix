@@ -9,10 +9,17 @@
     commands.update = lib.mkForce ''
       set -uo pipefail
       export LANG=en_US.UTF-8
+      # Bump every input except the ones nix-config follows
+      # (tools/nix-config-follows.txt): those keep nix-config's revisions, or
+      # the cache built from this lock stops matching the hosts.
+      if ! python3 tools/update-flake-inputs.py; then
+        echo "::error::refreshing flake inputs failed; restoring flake.lock"
+        git checkout -- flake.lock
+        exit 1
+      fi
       # The own-package list and every update script resolve <nixpkgs>;
       # pin it to the freshly locked tree rather than the runner's
       # ambient channel.
-      nix flake update
       export NIX_PATH=nixpkgs=$(nix eval --impure --raw --expr '(builtins.getFlake (toString ./.)).inputs.nixpkgs.outPath')
       STATUS=0
       OWN_LIST=$(nix-build --no-out-link helpers/own-packages-list.nix \
