@@ -1,0 +1,10 @@
+--- a/dsh-bundles/lobsterai-host/plugins/remote-turn.mjs
++++ b/dsh-bundles/lobsterai-host/plugins/remote-turn.mjs
+@@ -64,6 +64,7 @@
+ function isStepContext(source) {
+   if (!source || source.rpcId !== undefined) return false;
+   if (source.kind === 'agent-instructions') return source.form === 'instructions' && Array.isArray(source.changes);
++  if (source.kind === 'skill-catalog') return source.form === 'catalog' && Array.isArray(source.entries);
+   return (source.kind === 'runtime-context' || source.kind === 'time-context')
+     && source.form === 'snapshot' && Array.isArray(source.sections);
+ }

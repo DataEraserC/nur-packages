@@ -133,7 +133,10 @@ stdenv.mkDerivation (finalAttrs: {
     npmHooks.npmConfigHook
   ];
 
-  patches = [ ./tray-linux-context-menu.patch ];
+  patches = [
+    ./tray-linux-context-menu.patch
+    ./remote-turn-skill-catalog.patch
+  ];
 
   postPatch = ''
     cp ${./package-lock.json} package-lock.json
