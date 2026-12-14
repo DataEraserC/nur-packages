@@ -24,6 +24,22 @@
   不存在；`buildInputs` 按 `patchelf --print-needed` 全集给：`glib`（gobject/glib/gio，给
   `libsscronet.so`）、`gnutls`、`libgcrypt`、`nss`、`nspr`、`zlib`、`stdenv.cc.cc.lib`
   （libstdc++/libgcc_s）。
+- **原生组件写死 `/bin/bash`，必须在构建期改写成 Nix 的 bash 路径**：`libagent_infra.so`
+  与 `file_utils_host` 的本地 shell 运行时会从默认 shell 表里取 `/bin/bash`（`libagent_infra.so`
+  的 bash 分支甚至直接用 libc++ SSO 内联构造 9 字节 `/bin/bash`），`exec` 时不查 `$SHELL` 也不搜
+  `PATH`。NixOS 没有 `/bin/bash`，TUI 里输入任何内容都会在沙箱准备阶段失败并结束本轮：
+  `本地执行环境设置失败 (UNKNOWN)`，日志里是 `resolve shell executable failed: No such file or
+  directory (system_error=2)`（agent_infra code 430028）；即使只把内联路径改成 `/bin/sh` 能让
+  沙箱建起来，`env:set_shell_type` 也会返回 `SANDBOX_SDK_INVALID_RESPONSE`，因为 bash 分支还会
+  传 `--noprofile --norc --noediting` 等 bash 参数，不能拿 `/bin/sh` 冒充 bash。做法是 `default.nix`
+  在 `postFixup`（必须在 `autoPatchelfHook` 之后，patchelf 会改 ELF 布局，固定地址偏移会失效）
+  调用 `patch-shell.py`：把 `${bash}/bin/bash` 注入 `libagent_infra.so` 和 `file_utils_host`
+  里现有的长日志源路径字符串槽位（保持原长度、末尾补零），把指向原 `/bin/bash` 字符串的所有
+  RIP 相对 `lea` 改指向注入地址，再把 `libagent_infra.so` 里那段 26 字节内联 SSO 构造替换成
+  调用 libc++ 的 `std::string(const char*)` 构造函数（该函数没有动态符号，靠其固定机器码前导
+  `41 57 41 56 41 54 53 50 49 89 f7 48 89 fb 48 89 f7 e8` 定位）。脚本按 ELF program header
+  自行换算文件偏移/虚拟地址，并对每个匹配数量做断言，升级版本后模式变化会直接构建失败而不是
+  静默改坏二进制；同时记得把生成的 `patch-shell.py` 加入 git 跟踪，否则 flake 源里看不到。
 - **只有 x86_64-linux**：上游 `artifacts.json` 仅提供 `linux-x64`、`darwin-arm64`、
   `win32-x64`，没有 Linux arm64，`platforms` 只列 `x86_64-linux`，缺平台 `throw`。
 - **版本探测 `--version` 输出的是原生程序版本，不保证等于 npm 包版本**：`--version`

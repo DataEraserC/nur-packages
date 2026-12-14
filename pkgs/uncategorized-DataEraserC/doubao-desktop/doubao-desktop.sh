@@ -1,4 +1,5 @@
-#!/usr/bin/env bash
+#!@bash@/bin/bash
+# shellcheck disable=SC2239
 # Wine launcher for the official Doubao desktop client for Windows.
 #
 # The vendor ships only a Windows build (a Chromium app) and its installer is

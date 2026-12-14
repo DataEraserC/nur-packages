@@ -5,6 +5,8 @@
   autoPatchelfHook,
   versionCheckHook,
   writableTmpDirAsHomeHook,
+  bash,
+  python3,
   gnutls,
   libgcrypt,
   glib,
@@ -33,9 +35,13 @@ stdenv.mkDerivation (finalAttrs: {
 
   dontStrip = true;
 
-  nativeBuildInputs = [ autoPatchelfHook ];
+  nativeBuildInputs = [
+    autoPatchelfHook
+    python3
+  ];
 
   buildInputs = [
+    bash
     glib
     gnutls
     libgcrypt
@@ -59,6 +65,12 @@ stdenv.mkDerivation (finalAttrs: {
       $out/share/doc/doubao-cli/clipboard-native-licenses.txt 2>/dev/null || true
 
     runHook postInstall
+  '';
+
+  postFixup = ''
+    python3 ${./patch-shell.py} "${bash}/bin/bash" \
+      "$out/libexec/doubao-cli/libagent_infra.so" \
+      "$out/libexec/doubao-cli/file_utils_host"
   '';
 
   nativeInstallCheckInputs = [
