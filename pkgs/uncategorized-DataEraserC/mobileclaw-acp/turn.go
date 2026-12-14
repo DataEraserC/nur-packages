@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"sync"
+	"time"
 )
 
 // enginePart mirrors the engine's MessageV2.Part discriminated union; only the
@@ -74,6 +75,7 @@ type sessionState struct {
 	cancelled      bool
 	done           chan struct{}
 	turnOpen       bool
+	eventSeen      bool
 	roles          map[string]string
 	turnMessages   map[string]bool
 	textSent       map[string]int
@@ -108,6 +110,7 @@ func (s *sessionState) beginTurn() {
 	}
 	s.turnOpen = true
 	s.cancelled = false
+	s.eventSeen = false
 	s.done = make(chan struct{})
 	s.turnMessages = map[string]bool{}
 	s.textSent = map[string]int{}
@@ -134,6 +137,40 @@ func (s *sessionState) markCancelled() {
 	defer s.mu.Unlock()
 	if s.turnOpen {
 		s.cancelled = true
+	}
+}
+
+// markSawEvent records that any engine event for this session arrived while the
+// turn is open. The prompt handler uses it to tell an errored prompt_async POST
+// that never started a turn apart from one whose turn is still running.
+func (s *sessionState) markSawEvent() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.turnOpen {
+		s.eventSeen = true
+	}
+}
+
+func (s *sessionState) sawEvent() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.eventSeen
+}
+
+// waitDone blocks until the turn ends or the timeout elapses, reporting whether
+// the turn finished. It snapshots the channel under the lock so the read does
+// not race with beginTurn replacing it.
+func (s *sessionState) waitDone(d time.Duration) bool {
+	s.mu.Lock()
+	done := s.done
+	s.mu.Unlock()
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-done:
+		return true
+	case <-timer.C:
+		return false
 	}
 }
 

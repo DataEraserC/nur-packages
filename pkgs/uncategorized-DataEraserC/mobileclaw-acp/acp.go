@@ -333,11 +333,15 @@ func (p *acpProxy) handlePrompt(msg rpcMessage) {
 		// and answers the async POST with an error status; give the event
 		// stream a grace window to deliver the turn end before surfacing.
 		st.setHTTPFailure(engineFailureText(err))
-	}
-
-	select {
-	case <-st.done:
-	case <-time.After(promptPostGrace(err != nil)):
+		// The engine can also answer prompt_async with a non-2xx while it is
+		// still running the turn and streaming events. Wait the no-event grace
+		// first: if it expires after an event was seen, the turn is live and we
+		// must wait for its real end (session.idle) instead of answering now.
+		if !st.waitDone(promptPostNoEventGrace) && st.sawEvent() {
+			st.waitDone(promptTurnTimeout)
+		}
+	} else {
+		st.waitDone(promptTurnTimeout)
 	}
 
 	// An engine failure that produced no assistant text would otherwise be
@@ -386,12 +390,13 @@ func engineFailureText(err error) string {
 	return strings.TrimSpace(ee.Body)
 }
 
-func promptPostGrace(hasErr bool) time.Duration {
-	if hasErr {
-		return 30 * time.Second
-	}
-	return 30 * time.Minute
-}
+// promptPostNoEventGrace bounds how long an errored prompt_async POST waits for
+// the first engine event before deciding the turn never started.
+var promptPostNoEventGrace = 30 * time.Second
+
+// promptTurnTimeout bounds how long a running turn is allowed to stream before
+// the handler gives up waiting for session.idle.
+const promptTurnTimeout = 30 * time.Minute
 
 // replaySession fetches the stored messages and pushes them as session/update
 // notifications so the client rebuilds the transcript before its load result.
@@ -636,6 +641,7 @@ func (p *acpProxy) dispatch(ev Event) {
 		if st == nil {
 			return
 		}
+		st.markSawEvent()
 		st.recordMessage(props.Info.ID, props.Info.Role, props.Info.Error)
 	case "message.part.updated":
 		var props struct {
@@ -648,6 +654,7 @@ func (p *acpProxy) dispatch(ev Event) {
 		if st == nil {
 			return
 		}
+		st.markSawEvent()
 		for _, update := range st.translatePart(props.Part, false) {
 			p.notifySession(props.Part.SessionID, update)
 		}

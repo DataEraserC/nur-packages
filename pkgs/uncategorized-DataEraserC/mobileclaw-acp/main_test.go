@@ -354,6 +354,17 @@ func updateKinds(frames []map[string]any) []string {
 	return kinds
 }
 
+// hasFrame reports whether any recorded line at or after start matches pred.
+func (b *testBed) hasFrame(from int, pred func(line string) bool) bool {
+	b.t.Helper()
+	for _, line := range b.client.linesSince(b.t, from) {
+		if pred(line) {
+			return true
+		}
+	}
+	return false
+}
+
 // clientWriteSink lets the proxy write into the fakeClient's recorder.
 func clientWriteSink(c *fakeClient) io.Writer {
 	return writerFunc(func(p []byte) (int, error) {
@@ -1796,6 +1807,65 @@ func TestPromptEngineFailureIsVisibleAndEnds(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("engine failure text was not streamed: %v", bed.client.linesSince(t, bed.from))
+	}
+}
+
+func TestPromptPostErrorKeepsRunningTurnOpen(t *testing.T) {
+	prevGrace := promptPostNoEventGrace
+	promptPostNoEventGrace = 150 * time.Millisecond
+	t.Cleanup(func() { promptPostNoEventGrace = prevGrace })
+
+	bed := newTestBed(t)
+	ses := bed.request("sn-run", "session/new", map[string]any{"cwd": "/work"})
+	sesID, _ := ses["result"].(map[string]any)["sessionId"].(string)
+	bed.fe.lock.Lock()
+	bed.fe.promptCode = http.StatusInternalServerError
+	bed.fe.promptBody = `{"message":"gateway hiccup"}`
+	bed.fe.lock.Unlock()
+
+	bed.from = bed.client.count()
+	bed.client.send(map[string]any{
+		"jsonrpc": "2.0", "id": "p-run", "method": "session/prompt",
+		"params": map[string]any{
+			"sessionId": sesID,
+			"prompt":    []map[string]any{{"type": "text", "text": "hello"}},
+		},
+	})
+	deadline := time.Now().Add(5 * time.Second)
+	for bed.fe.promptB.count() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if bed.fe.promptB.count() == 0 {
+		t.Fatal("prompt_async never reached the fake engine")
+	}
+
+	// A part event inside the grace window marks the turn as running.
+	bed.emit(messageUpdated(sesID, "msg-run", "assistant"))
+	bed.emit(textPartEvent(sesID, "msg-run", "part-run", "hello"))
+	time.Sleep(50 * time.Millisecond)
+
+	// Past the grace window the handler must still be waiting for session.idle,
+	// not answering with end_turn.
+	time.Sleep(200 * time.Millisecond)
+	if bed.hasFrame(bed.from, func(line string) bool {
+		return strings.Contains(line, `"id":"p-run"`) && strings.Contains(line, "stopReason")
+	}) {
+		t.Fatalf("prompt answered before session.idle: %v", bed.client.linesSince(t, bed.from))
+	}
+
+	// A late update after the grace must still be forwarded, proving the turn
+	// stayed open and its stream kept flowing to the client.
+	bed.emit(textPartEvent(sesID, "msg-run", "part-run", "hello world"))
+	bed.client.waitForFrom(t, bed.from, func(line string) bool {
+		return strings.Contains(line, "session/update") && strings.Contains(line, " world")
+	}, 2*time.Second)
+
+	bed.emit(idleEvent(sesID))
+	line := bed.client.waitForFrom(t, bed.from, func(line string) bool {
+		return strings.Contains(line, `"id":"p-run"`) && strings.Contains(line, "stopReason")
+	}, 5*time.Second)
+	if !strings.Contains(line, `"stopReason":"end_turn"`) {
+		t.Fatalf("stopReason = %s, want end_turn", line)
 	}
 }
 
