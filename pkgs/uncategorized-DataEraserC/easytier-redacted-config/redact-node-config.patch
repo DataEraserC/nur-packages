@@ -1,0 +1,13 @@
+diff --git a/easytier-core/src/management/instance_rpc/projection.rs b/easytier-core/src/management/instance_rpc/projection.rs
+index ec28c33..e35e80a 100644
+--- a/easytier-core/src/management/instance_rpc/projection.rs
++++ b/easytier-core/src/management/instance_rpc/projection.rs
+@@ -35,5 +35,7 @@ where
+     instance
+         .toml_config()
+         .ok_or_else(|| anyhow::anyhow!("shared TOML configuration is not available"))
+-        .map(|config| config.dump())
++        // The RPC portal authenticates by source address only, so any local user
++        // can read this config. Keep the network secret out of the reply.
++        .map(|config| config.dump_redacted())
+ }
