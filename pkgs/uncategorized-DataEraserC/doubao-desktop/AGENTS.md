@@ -71,6 +71,35 @@ DOUBAO_CJK_FONT=$(nix build --no-link --print-out-paths nixpkgs#noto-fonts-cjk-s
 - Wine 11 下官方安装包（9 MB 的 `doubao_client_*_ext.exe`）可用 `wine <installer> /S`
   完成静默安装，安装到
   `drive_c/users/<用户>/AppData/Local/Doubao/Application/`。
-- 安装后前缀里有多个 `Doubao.exe`（`Application/Doubao.exe`、`app/Doubao.exe`、
-  `app/launcher/Doubao.exe`），启动器优先选 `Application/Doubao.exe`（主入口，旁边有
-  `Doubao.ini`），找不到时才回退到任意匹配。
+- 安装后前缀里有多个 `Doubao.exe`（`Application/app/Doubao.exe`、
+  `Application/Doubao.exe`、`Application/app/launcher/Doubao.exe`），启动器优先选
+  `Application/app/Doubao.exe`（主程序），其次 `Application/Doubao.exe`，最后任意匹配。
+
+## 启动白屏（实际是回退到 Wine Wayland 驱动）
+
+- 本机（NixOS GNOME Wayland + NVIDIA）实测确认：白窗不是 Chromium GPU
+  参数问题，而是 Wine 的 `explorer` 按 `x11,wayland` 顺序选图形驱动时，
+  `winex11` 因 X11 认证失败（日志 `Authorization required, but no
+  authorization protocol specified`）打不开 display，于是静默回退到
+  `winewayland.drv`；后者在 NVIDIA 上报
+  `MESA-EGL: warning: egl: failed to create dri2 screen`，只给出空白白窗。
+  此时进程在跑，但 `xprop -root _NET_CLIENT_LIST` 里没有窗口。
+- 认证失败的来源：GNOME 的 XWayland 重启后会生成新的
+  `$XDG_RUNTIME_DIR/.mutter-Xwaylandauth.*`，长寿 shell / tmux 里仍指向旧的
+  auth 文件。启动器现在在 `DISPLAY` 存在时若发现更新的 auth 文件就把
+  `XAUTHORITY` 切到最新一份；修复后 `xdotool search --name 豆包` 能找到 X11
+  窗口且页面正常渲染。
+- HiDPI：Wine 报告 96 DPI，Chromium 默认 `--device-scale-factor=1`，在
+  GNOME 200% 缩放（`Xft.dpi: 192`）下界面很小。启动器通过 `xrdb -query`
+  读取 `Xft.dpi` 并传 `--force-device-scale-factor`，使界面按桌面缩放显示。
+- 其他参数仍沿用 `quyinrui/kali-doubao` 的实测组合：从
+  `Application/app/Doubao.exe`（主程序，不是 `Application/Doubao.exe`
+  启动器）直接启动，并带 `--disable-gpu --disable-gpu-compositing
+  --enable-low-end-device-mode --js-flags=--max-old-space-size=768
+  --renderer-process-limit=4 --disk-cache-size=268435456`，同时设置
+  `WINEDLLOVERRIDES=mscoree,mshtml=`、`WINEFSYNC=1`、`WINEDEBUG=-all`。
+- 官方安装器安装完成后会自己拉起一次无参数的豆包；首次安装必须用
+  `wineserver -k` + `wineserver -w` 杀掉这个实例，再由启动器启动，否则单
+  实例机制会激活那个实例。
+- 客户端常驻内存较高（多个 renderer 进程，未限内存时 8–10 GB），低内存参数
+  同时降低触发 OOM 的风险。

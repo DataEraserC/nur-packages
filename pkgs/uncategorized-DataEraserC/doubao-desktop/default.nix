@@ -9,6 +9,7 @@
   wineWow64Packages,
   coreutils,
   findutils,
+  xrdb,
 }:
 stdenv.mkDerivation (finalAttrs: {
   pname = "doubao-desktop";
@@ -38,6 +39,7 @@ stdenv.mkDerivation (finalAttrs: {
           wineWow64Packages.full
           coreutils
           findutils
+          xrdb
         ]
       }"
 

@@ -14,6 +14,19 @@ installer="${DOUBAO_INSTALLER:-$data/installer/Doubao-setup.exe}"
 
 export WINEPREFIX="$prefix"
 export WINEARCH=win64
+export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES,}mscoree,mshtml="
+export WINEFSYNC=1
+export WINEDEBUG="${WINEDEBUG:--all}"
+
+# Mutter regenerates the XWayland auth file when XWayland restarts; a long-lived
+# shell keeps the old path, which makes winex11 fail and Wine silently fall
+# back to the Wayland driver (white window here). Follow the newest file.
+if [ -n "${DISPLAY:-}" ] && [ -n "${XDG_RUNTIME_DIR:-}" ]; then
+	newest="$(ls -t "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* 2>/dev/null | head -n1 || true)"
+	if [ -n "$newest" ] && { [ -z "${XAUTHORITY:-}" ] || [ ! -e "$XAUTHORITY" ] || [ "$newest" -nt "$XAUTHORITY" ]; }; then
+		export XAUTHORITY="$newest"
+	fi
+fi
 
 mkdir -p "$data" "$(dirname "$installer")"
 
@@ -39,12 +52,14 @@ fi
 
 find_exe() {
 	local app
-	app="$(find "$prefix/drive_c" -ipath '*/Application/Doubao.exe' -type f 2>/dev/null | head -n1 || true)"
-	if [ -n "$app" ]; then
-		printf '%s\n' "$app"
-	else
-		find "$prefix/drive_c" -iname 'Doubao.exe' -type f 2>/dev/null | head -n1 || true
-	fi
+	for pattern in '*/Application/app/Doubao.exe' '*/Application/Doubao.exe'; do
+		app="$(find "$prefix/drive_c" -ipath "$pattern" -type f 2>/dev/null | head -n1 || true)"
+		if [ -n "$app" ]; then
+			printf '%s\n' "$app"
+			return
+		fi
+	done
+	find "$prefix/drive_c" -iname 'Doubao.exe' -type f 2>/dev/null | head -n1 || true
 }
 
 exe="$(find_exe)"
@@ -52,6 +67,10 @@ if [ -z "$exe" ] && [ -f "$installer" ]; then
 	echo "未检测到豆包，正在用 Wine 静默安装：$installer" >&2
 	# Squirrel/NSIS installers both accept /S for a silent per-user install.
 	wine "$installer" /S || wine "$installer" || true
+	# The installer auto-launches Doubao without the Chromium flags below; stop
+	# that instance so the first launch gets the software-rendering flags too.
+	wineserver -k >/dev/null 2>&1 || true
+	wineserver -w >/dev/null 2>&1 || true
 	exe="$(find_exe)"
 fi
 
@@ -62,4 +81,37 @@ if [ -z "$exe" ]; then
 	exit 1
 fi
 
-exec wine "$exe" "$@"
+cd "$(dirname "$exe")"
+
+# Chromium under Wine renders a blank white window with default GPU
+# compositing; software rendering and low-memory flags are the verified
+# combination for this client.
+flags=(
+	--disable-gpu
+	--disable-gpu-compositing
+	--enable-low-end-device-mode
+	--js-flags=--max-old-space-size=768
+	--renderer-process-limit=4
+	--disk-cache-size=268435456
+)
+
+# Wine reports 96 DPI, so on a HiDPI X11 session Chromium would render at
+# device-scale-factor=1 and use tiny text. Xft.dpi carries the desktop scale.
+dpi=""
+while read -r key value _; do
+	if [ "$key" = "Xft.dpi:" ]; then
+		dpi="${value%%.*}"
+		break
+	fi
+done <<<"$(xrdb -query 2>/dev/null || true)"
+if [[ "$dpi" =~ ^[0-9]+$ ]] && [ "$dpi" -gt 96 ]; then
+	pct=$((dpi * 100 / 96))
+	if [ $((pct % 100)) -eq 0 ]; then
+		scale=$((pct / 100))
+	else
+		scale="$(printf '%d.%02d' $((pct / 100)) $((pct % 100)))"
+	fi
+	flags+=("--force-device-scale-factor=$scale")
+fi
+
+exec wine "$exe" "${flags[@]}" "$@"
