@@ -74,7 +74,7 @@
       "locked": {
         "lastModified": 1797246390,
         "narHash": "sha256-AJkWCDTf+KkqT9GMZpEmE05Ej4ofWSUx9Z+F5MjYDGg=",
-        "owner": "Moraxyc",
+        "owner": "moraxyc",
         "repo": "deepseek-harness.nix",
         "rev": "9a0e15e9678eff30fbc8a201b19814e81fe13c63",
         "type": "github"
