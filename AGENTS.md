@@ -23,6 +23,7 @@
 
 ### 最佳实践
 
+- **replaceVars 的每个占位符都必须出现在目标文件中**：`replaceVars ./script.sh { inherit bash; }` 会在 buildPhase 校验每个传入变量的 `@var@` 模式，脚本里没有对应占位符就直接失败（`substituteStream() ... ERROR: pattern @bash@ doesn't match anything in file`）。给 shell 脚本注入解释器时 shebang 要写成 `#!@bash@/bin/bash`，不要写 `#!/usr/bin/env bash`（doubao-desktop 实例）
 - **插件包自行提供宿主所需的标准目录布局**：模块、运行时文档与许可证应安装到各自正确的子目录，保留原始文件名和附带的许可证目录；宿主包不要在 `postInstall` 中逐个链接其他插件包的文件。由使用方通过 `buildEnv` 合并宿主与插件，并让需要编译的插件使用同一宿主包的头文件。
 - **CUDA 包的构建目标与上游开关必须跟随 `cudaCapabilities`**：架构列表为空（默认工具链）时保持上游默认的全部 target，只有列出的架构确实低于某个 target 要求时才裁剪，否则会静默丢掉默认产物；裁剪后的列表要同时驱动 `ninjaFlags`、安装步骤与构建戳 JSON（引擎的版本缓存哈希基于它）。上游对低架构有显式开关时按列表布尔传入，不要硬编码。实例：project-maya 的 `maya-mm3`（EXL3 kernel 参数超过 Pascal 的 4 KB）与 `maya-ds4`（WMMA 需 sm_70+）在仅 sm_61 时不可构建；strata 的 `STRATA_EXPERIMENTAL_SM60` 是低于 sm_75 时的官方社区构建开关
 - **CUDA 构建元数据必须跟随所选工具链**：CUDA 主版本应从所选 `cudaPackages.cuda_nvcc.version` 用 `lib.versions.major` 派生，不要硬编码；架构列表同样从 `cudaPackages.backendStdenv.cudaCapabilities` 派生（`lib.concatMapStringsSep ";" (lib.replaceStrings [ "." ] [ "" ])`），不要为包另设 `cudaArchitectures` 参数，这样用户的 `config.cudaCapabilities` 能直接生效。把该字符串写进 JSON 等需要数字列表的地方时，应复用上游的 `arch_numbers` 一类解析函数而不是 `int()`，因为 capability 可能带 `a`/`f` 后缀（如 `10.0a`），直接取整会失败。
