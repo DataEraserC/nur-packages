@@ -8,7 +8,7 @@
   executable = "qoder";
   desktopName = "qoder.desktop";
   mainProgram = "qoder";
-  description = "Qoder App, Alibaba's agent workbench for human and AI software teams (international edition)";
+  description = "Alibaba's agent workbench for human and AI software teams (international edition)";
   homepage = "https://qoder.com/";
   updateScript = ./update.sh;
 }
