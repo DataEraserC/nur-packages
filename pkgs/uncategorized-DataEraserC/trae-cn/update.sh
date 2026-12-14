@@ -9,42 +9,68 @@ set -euo pipefail
 # Hashes are prefetched from those exact URLs and the result is verified with a
 # real src build, so a URL template in default.nix that drifts away from the
 # API (e.g. a CDN host rename) fails here instead of at CI time.
+#
+# Each tarball is ~550 MB. Fetching them one after another from the China-region
+# CDN used to hit the per-package update timeout on GitHub Actions, so both
+# prefetches run at the same time. `nix store prefetch-file` also puts the
+# tarballs in the store, so the verification build below does not download
+# them a second time.
 
 FILE="$(dirname "$(readlink -f "$0")")/default.nix"
 ATTR="${UPDATE_NIX_ATTR_PATH:-uncategorized-DataEraserC.trae-cn}"
 
-URLS=$(curl -fsSL 'https://api.trae.cn/icube/api/v1/native/version/trae/cn/latest' |
-  jq -r '.data.manifest.linux.versions[] | select(.region == "cn" and (.arch == "x64.tar.gz" or .arch == "arm64.tar.gz")) | .arch + " " + .url')
+URLS=$(curl -fsSL --retry 3 --retry-delay 10 'https://api.trae.cn/icube/api/v1/native/version/trae/cn/latest' |
+	jq -r '.data.manifest.linux.versions[] | select(.region == "cn" and (.arch == "x64.tar.gz" or .arch == "arm64.tar.gz")) | .arch + " " + .url')
 URL_X64=$(echo "$URLS" | grep '^x64.tar.gz ' | cut -d' ' -f2)
 URL_ARM64=$(echo "$URLS" | grep '^arm64.tar.gz ' | cut -d' ' -f2)
 NEW_VERSION=$(echo "$URL_X64" | sed -n 's#.*/stable/\([0-9.]*\)/linux/.*#\1#p')
 
 [ -n "$NEW_VERSION" ] || {
-  echo "Failed to detect new version"
-  exit 1
+	echo "Failed to detect new version"
+	exit 1
 }
 echo "detected version: $NEW_VERSION"
 
 OLD_VERSION=$(sed -n 's/^  version = "\([^"]*\)";/\1/p' "$FILE")
 if [ "$NEW_VERSION" = "$OLD_VERSION" ] && [ "$NEW_VERSION" = "${UPDATE_NIX_OLD_VERSION:-$NEW_VERSION}" ]; then
-  echo "trae-cn already at $NEW_VERSION"
-  exit 0
+	echo "trae-cn already at $NEW_VERSION"
+	exit 0
 fi
 
-python3 - "$FILE" "$NEW_VERSION" "$URL_X64" "$URL_ARM64" <<'PYEOF'
-import json
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+
+prefetch() {
+	local url="$1" out="$2"
+	echo "prefetching $url"
+	nix store prefetch-file --json "$url" >"$out"
+	echo "prefetched $(basename "$url")"
+}
+
+# Two ~550 MB downloads in parallel; a serial loop times out on CI.
+prefetch "$URL_X64" "$TMP/x64.json" 2>"$TMP/x64.err" &
+PID_X64=$!
+prefetch "$URL_ARM64" "$TMP/arm64.json" 2>"$TMP/arm64.err" &
+PID_ARM64=$!
+STATUS=0
+wait "$PID_X64" || STATUS=1
+wait "$PID_ARM64" || STATUS=1
+if [ "$STATUS" -ne 0 ]; then
+	cat "$TMP/x64.err" "$TMP/arm64.err" >&2
+	exit 1
+fi
+
+HASH_X64=$(jq -r .hash "$TMP/x64.json")
+HASH_ARM64=$(jq -r .hash "$TMP/arm64.json")
+
+python3 - "$FILE" "$NEW_VERSION" "$HASH_X64" "$HASH_ARM64" <<'PYEOF'
 import re
-import subprocess
 import sys
 
-path, new_ver, url_x64, url_arm64 = sys.argv[1:]
+path, new_ver, hash_x64, hash_arm64 = sys.argv[1:]
 content = open(path).read()
 
-for url in (url_x64, url_arm64):
-    h = subprocess.run(['nix', 'store', 'prefetch-file', '--json', url],
-                       capture_output=True, text=True, check=True)
-    arch = 'x86_64-linux' if 'x64' in url.rsplit('/', 1)[-1] else 'aarch64-linux'
-    new_hash = json.loads(h.stdout)['hash']
+for arch, new_hash in (('x86_64-linux', hash_x64), ('aarch64-linux', hash_arm64)):
     content, n = re.subn(rf'{arch} = "sha256-[^"]+"', f'{arch} = "{new_hash}"', content)
     assert n == 1, f'{arch} hash line not found'
 
