@@ -13,7 +13,6 @@ on:
   schedule:
     - cron: '35 4 * * *'
 permissions:
-  actions: write
   contents: write
 jobs:
   build-own-cache:
@@ -58,9 +57,6 @@ jobs:
             log-lines = 25
             substituters = https://dataeraserc.cachix.org https://cache.nixos.org/
             trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= dataeraserc.cachix.org-1:t0lYPod3nkn0ijiOzjwT57MmBDeJnxVurvV8ZdPpIHo=
-
-      - name: Speed Up nix
-        uses: DeterminateSystems/magic-nix-cache-action@main
 
       - name: Setup cachix
         uses: cachix/cachix-action@v15

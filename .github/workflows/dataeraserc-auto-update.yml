@@ -4,7 +4,6 @@ on:
   schedule:
     - cron: '13 20 * * *'
 permissions:
-  actions: write
   contents: write
 # Two overlapping auto-update runs both commit to main and can cancel each
 # other; a queued run must wait instead of superseding a running one.
@@ -69,9 +68,8 @@ jobs:
             extra-platforms = i686-linux aarch64-linux arm-linux
             build-dir = /nix/tmpdir
             log-lines = 25
-
-      - name: Speed Up nix
-        uses: DeterminateSystems/magic-nix-cache-action@main
+            substituters = https://dataeraserc.cachix.org https://cache.nixos.org/
+            trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= dataeraserc.cachix.org-1:t0lYPod3nkn0ijiOzjwT57MmBDeJnxVurvV8ZdPpIHo=
 
       - name: Update packages
         continue-on-error: true
