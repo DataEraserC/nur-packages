@@ -43,4 +43,6 @@
   客户端断开时先关 kernel stdin 再 `Wait`。
 - **`--port` 由 proxy 分配**：kernel 抢不到端口会静默换随机端口，proxy 就再也找不到自己的设置 API。
   分配失败或 kernel 没在该端口应答时打一行 stderr，而不是静默降级成「没有本包选项的 session」。
-- **intl 变体共用本包**：`CODEARTS_ACP_REAL` 覆盖真实二进制路径，指向 `codearts-intl-acp` 即可。
+- **intl 变体是本包的第二个产物，不是 wrapper**：`codearts-intl-acp-proxy` 用同一份 Go 源码和
+  `build.nix` 构建，只把 `defaultRealBinary` 指向 `codearts-intl-acp`。必须是独立 ELF：WebMux 按
+  进程名匹配 chat 的直系子进程，shell wrapper 会让 `exec` 后的进程名变成底层二进制名。

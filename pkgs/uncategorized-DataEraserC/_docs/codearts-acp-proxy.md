@@ -80,3 +80,6 @@ kernel 的内存设置随进程隔离，WebMux 又为每个 chat 起一个 ACP �
   `codearts`；WM-ACP-05 要求每条路径恰好一个匹配。改之前用 `webmux` 实机确认匹配的是 `/proc/<pid>/exe` 还是 comm，
   并验证 terminal→chat 切换。
 - `codearts-trust` 预信任继续由 `pretrust` 触达同一账号目录，proxy 链接 `settings.json`，因此信任记录对 chat 可见。
+- intl 通道用第二个产物 `codearts-intl-acp-proxy`（同一份源码，`build.nix` 只换 `defaultRealBinary`），接线与 CN 通道相同：
+  `exe`/`acp`/`resume` 换成该名字，`processExecutables` 同时覆盖它与 TUI 路径的 `codearts`。不能共用 CN 的引脚：WebMux 的
+  agent spec 没有 env 字段，`CODEARTS_ACP_REAL` 传不进去。
