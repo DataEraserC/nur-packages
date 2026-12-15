@@ -69,7 +69,7 @@
 - **上游只发 .deb 时，用 overrideAttrs 的自定义 unpackPhase 把 `/usr/share/<name>` 重父级化成应用根喂 buildVscode**：generic.nix 的 installPhase 期望应用文件在 unpack 根（主二进制 + `bin/` + `resources/`），.deb 是 `usr/share/<name>/*` 布局。在 `unpackPhase` 里 `ar x $src` → `tar xf data.tar.xz` → `mv unpacked-root/usr/share/<name> unpacked-root/app` → `cd unpacked-root/app`；`sourceRoot` 形参照旧传 `"."`（自定义 unpackPhase 自己 cd，该形参只为满足严格签名）。`unpackPhase` 不是 buildVscode 的形参，和 `buildInputs` 一样走 `.overrideAttrs`（实例：codearts-agent）
 - **vscodeVersion 传真实 VS Code 基线，来源逐包核对**：Trae 的基线在 `resources/app/package.json` 的 `version`，而 CodeArts Agent 的 package.json 已被上游改写为自有版本方案（26.11.200，与 product.json.version 相同），真实基线藏在 `product.json.vscodeVersion`（实测 1.109.5）。传错会让 generic.nix 的 ripgrep 分支按 ≥1.122 找 `@vscode/ripgrep-universal/bin/...`，而包里实际是旧布局 `@vscode/ripgrep/bin/rg`，`rm` 一步直接构建失败；用 `strings <主二进制> | grep Electron/` 可交叉核对基线代际（Electron 39.3 ≈ 1.109 时代）
 - **VS Code fork 捆绑的 AI agent 后端同样是 Bun SEA 单文件（extensions/*/agentkernelServer-linux-x64，200MB+），`dontStrip = true;` 不能省**：versionCheckHook 只验主二进制，strip 把扩展里的 Bun payload 切掉后 `--version` 照样全绿，agent 后端运行期退化为裸 Bun CLI 静默失效——「构建 + 版本检查全绿」不覆盖扩展捆绑的原生二进制
-- **buildVscode 产物的 bin shim 是 `#!/usr/bin/env sh`，fixup 的 patchShebangs 在 strictDeps 下解析不到 `sh` 会静默跳过**（机理见 AGENTS_downstream.md 最佳实践），必须在 overrideAttrs 的 `buildInputs` 里补 `bash`；症状是 versionCheck 报 `.codearts-agent-wrapped: /usr/bin/env: bad interpreter`。补了 bash 之后 shim 才会被改写成 store 绝对路径
+- **buildVscode 产物的 bin shim 是 `#!/usr/bin/env sh`，fixup 的 patchShebangs 在 strictDeps 下解析不到 `sh` 会静默跳过**（机理见 downstream/AGENTS.md 最佳实践），必须在 overrideAttrs 的 `buildInputs` 里补 `bash`；症状是 versionCheck 报 `.codearts-agent-wrapped: /usr/bin/env: bad interpreter`。补了 bash 之后 shim 才会被改写成 store 绝对路径
 
 ## 桌面图标（hicolor 尺寸目录）
 

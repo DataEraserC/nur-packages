@@ -1,10 +1,11 @@
 # Downstream (DataEraserC) Specific Rules
 
-本文件收纳 [xddxdd/nur-packages](https://github.com/xddxdd/nur-packages) 的 DataEraserC fork 的下游经验与规则（上游仓库没有的内容）；根 [`AGENTS.md`](AGENTS.md) 保持上游原文，以最小化同步上游时的合并冲突。
+本文件收纳 [xddxdd/nur-packages](https://github.com/xddxdd/nur-packages) 的 DataEraserC fork 的下游经验与规则（上游仓库没有的内容）；根 [`AGENTS.md`](../AGENTS.md) 保持上游原文，以最小化同步上游时的合并冲突。
 
+- **下游治理汇总**：Fork 的 CI 启用/禁用、配置、治理成文见 [`downstream/README.md`](README.md)（指南 [`downstream/AGENTS.md`](AGENTS.md)）
 - **硬规则**：根 `AGENTS.md`「工作流程」要求的『修改包后更新经验教训』，在本 fork 一律写入本文件，禁止写入根 `AGENTS.md`
-- Fork 仓库管理、维护者列表、AI 参与记录等 Fork 特有规则见 [`pkgs/uncategorized-DataEraserC/_docs/AGENTS.md`](pkgs/uncategorized-DataEraserC/_docs/AGENTS.md) 中的「Fork 特有规则」章节；自有模块的规则在 [`modules/AGENTS.md`](modules/AGENTS.md)；单包经验在各包目录的 `AGENTS.md`
-- **更新 WebMux、`webmux-acp`、`codebuddy-acp` 或其 nix-config 接线时**，先读 [`webmux-codebuddy-acp-requirements.md`](pkgs/uncategorized-DataEraserC/_docs/webmux-codebuddy-acp-requirements.md)，按稳定需求 ID 逐项验证并在交付摘要记录结果；该文件是这些跨包/跨仓不变量的单一事实源
+- Fork 仓库管理、维护者列表、AI 参与记录等 Fork 特有规则见 [`pkgs/uncategorized-DataEraserC/_docs/AGENTS.md`](../pkgs/uncategorized-DataEraserC/_docs/AGENTS.md) 中的「Fork 特有规则」章节；自有模块的规则在 [`modules/AGENTS.md`](../modules/AGENTS.md)；单包经验在各包目录的 `AGENTS.md`
+- **更新 WebMux、`webmux-acp`、`codebuddy-acp` 或其 nix-config 接线时**，先读 [`webmux-codebuddy-acp-requirements.md`](../pkgs/uncategorized-DataEraserC/_docs/webmux-codebuddy-acp-requirements.md)，按稳定需求 ID 逐项验证并在交付摘要记录结果；该文件是这些跨包/跨仓不变量的单一事实源
 - **ACP 桥的变体包**（如从 `xiaohuanxiong-acp` fork 的 `box-agent-acp`）必须有独立的 `stateDirectoryKey` / 状态目录和独立的 `*_ACP_*` 环境变量前缀；下游同名 Python runtime 包不要进 `environment.systemPackages`，只由 Go wrapper 通过 ldflags 绝对 store path 引用（2026-11-30：`box-agent` 与 `box-agent-acp` 同名冲突）
 
 ## 共享主树的 git 纪律（多会话）
@@ -22,7 +23,7 @@
 
 ## nixpkgs 输入与 nix-config 对齐
 
-- **`nixpkgs` 这个 flake input 应尽量与本机 `/home/nixos/nix-config` 的 `flake.lock` 中 `nixpkgs` 的 locked rev 保持一致**：对齐方法是读 `~/nix-config/flake.lock` 取该 rev，再在本仓库执行 `nix flake lock --override-input nixpkgs github:NixOS/nixpkgs/<rev>`（本仓库该 input 名称就是 `nixpkgs`，见 [`flake.nix`](flake.nix) 的 `inputs.nixpkgs.url`）
+- **`nixpkgs` 这个 flake input 应尽量与本机 `/home/nixos/nix-config` 的 `flake.lock` 中 `nixpkgs` 的 locked rev 保持一致**：对齐方法是读 `~/nix-config/flake.lock` 取该 rev，再在本仓库执行 `nix flake lock --override-input nixpkgs github:NixOS/nixpkgs/<rev>`（本仓库该 input 名称就是 `nixpkgs`，见 [`flake.nix`](../flake.nix) 的 `inputs.nixpkgs.url`）
 - 这类 `flake.lock` 变更**单独提交**，提交信息写明与 nix-config 对齐（如 `chore(flake): align nixpkgs input with nix-config`），不要混进包改动或上游合并的提交
 - 对齐后 README 需用 `nix build --no-link --print-out-paths .#_meta.readme` 重新生成：部分包的 `version` 来自 nixpkgs，rev 变化会改到 README 的版本列
 - **每次更新上游并 merge 进下游后，顺手检查并重新对齐该 nixpkgs rev**

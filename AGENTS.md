@@ -1,6 +1,6 @@
 # NUR 包创建规则
 
-> **下游特有规则**：本仓库是 [xddxdd/nur-packages](https://github.com/xddxdd/nur-packages) 的 DataEraserC fork。下游规则与经验见 [AGENTS_downstream.md](./AGENTS_downstream.md)；本文件保留上游原文以减少合并冲突。
+> **下游特有规则**：本仓库是 [xddxdd/nur-packages](https://github.com/xddxdd/nur-packages) 的 DataEraserC fork。下游规则与经验见 [downstream/AGENTS.md](./downstream/AGENTS.md)；本文件保留上游原文以减少合并冲突。
 
 ## 工作流程
 

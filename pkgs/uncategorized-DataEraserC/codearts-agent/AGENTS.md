@@ -5,10 +5,10 @@
 - **`dontStrip = true;` 必须保留**：扩展 `huaweicloud.codearts-snap` 捆绑的 `agentkernelServer-linux-x64` 是 203MB 的 Bun SEA 单文件，strip 会切掉段外 payload；versionCheckHook 只查主二进制，发现不了扩展内的静默损坏
 - **这个 203MB Bun SEA 内核不能进 autoPatchelf**：它只需要 libc，但 autoPatchelfHook 会把 buildVscode 的 `runtimeDependencies`（webkitgtk、libsecret、pulse 等）拼成约 700 字符 RUNPATH 写进每个 ELF；patchelf 0.15.2 为容纳它重排 200MB 文件、破坏版本表，加载器在 `_dl_check_map_versions` 里 SIGSEGV。现象是内核日志 `kernel_exit_code_*.log` 连续 `signal: SIGSEGV`、扩展反复换端口重启，UI 永远停在 `Kernel starting...`（26.11.400 实测）。修法：`dontAutoPatchelf = true`，postFixup 里把内核移出 `$out` → `autoPatchelf $out` → 放回并只 `patchelf --set-interpreter`（libc 由解释器同目录兜底，不需要 rpath）。注意 autoPatchelfHook 注册在 `postFixupHooks`，比 postFixup 晚执行，所以不能只在 postFixup 里改回来
 - **修好内核后必须清掉用户目录里的旧副本**：扩展的 `KernelManage.moveServerFile` 只做一次性拷贝，目标 `~/.codeartsdoer/CodeArts_Agent/AgentKernel_<pluginVer>_<kernelVer>` 存在就直接跳过（日志 `Skip copy, target already exists.`），文件名又只由版本号拼成，所以包更新后老用户仍跑旧副本、继续 SIGSEGV。升级该包时删除（或改名移走）这份文件，下次启动会从新的 extensionPath 重新拷贝；只重建系统不解决
-- **bin shim 依赖 bash buildInputs**：buildVscode 的 shim 是 `#!/usr/bin/env sh`，strictDeps 下 fixup 的 patchShebangs 解析不到 `sh` 会静默跳过（见 AGENTS_downstream.md 最佳实践），buildInputs 补 `bash` 后才被改写为 store 绝对路径
+- **bin shim 依赖 bash buildInputs**：buildVscode 的 shim 是 `#!/usr/bin/env sh`，strictDeps 下 fixup 的 patchShebangs 解析不到 `sh` 会静默跳过（见 downstream/AGENTS.md 最佳实践），buildInputs 补 `bash` 后才被改写为 store 绝对路径
 - **versionCheck 用 overrideAttrs 补**：buildVscode 自身不做 versionCheckHook；`nativeInstallCheckInputs = [ writableTmpDirAsHomeHook versionCheckHook ]` + `doInstallCheck` + `versionCheckKeepEnvironment = "HOME PATH"`（shim 里的 dirname/id/which 在 `env --ignore-environment` 下需要 PATH）。`--version` 输出 `<fork 版本>` / `<commit>` / `<arch>` 三行即健康
 - **GUI 冒烟测试：shim 立即退出码 0 是 detach 语义，不是崩溃**：VS Code 系 `bin/<name>` shim 派生分离的 Electron GUI 子进程后自己退出（`code .` 立即返回的同款行为）；验收要查 `ps` 里是否存在分离的 GUI 主进程 + zygote，而不是等 shim 常驻。测试配方：Xvfb `:99` + `HOME`/`--user-data-dir` 指向可写目录；`--verbose` 会改成前台附着模式（shim 不退出），两种行为都正常
-- **update.sh 的改写用 sed 地址范围锚定**：`/<URL 字面量锚定>/,+1s|旧|新|` 只改 URL 行的下一行（hash 行），避免两平台旧哈希相同时全局替换串行污染（见 AGENTS_downstream.md updateScript 一节）；写入后 `nix build .#<pkg>.src` 验证 URL 与哈希
+- **update.sh 的改写用 sed 地址范围锚定**：`/<URL 字面量锚定>/,+1s|旧|新|` 只改 URL 行的下一行（hash 行），避免两平台旧哈希相同时全局替换串行污染（见 downstream/AGENTS.md updateScript 一节）；写入后 `nix build .#<pkg>.src` 验证 URL 与哈希
 
 ## 捆绑内核的 ACP 能力（2026-11-29 实测）
 
