@@ -17,7 +17,7 @@ type commandInfo struct {
 var proxyCommands = []commandInfo{
 	{Name: "status", Description: "Show this chat's bash mode, sandbox network policy and permission rules"},
 	{Name: "bash-mode", Description: "Set the bash mode: sandbox, always_ask or always_allow"},
-	{Name: "network", Description: "Set the sandbox network policy: allow_all, allow_loopback or deny_all"},
+	{Name: "network", Description: "Set the sandbox network policy: allow_all, deny_all or custom"},
 	{Name: "perm", Description: "Set a permission rule: /perm <name> allow|ask|deny"},
 	{Name: "whitelist", Description: "Show, add, remove or clear the bash command whitelist"},
 	{Name: "session", Description: "Run a session action: abort, summarize, todo or diff"},
@@ -103,7 +103,7 @@ func (s *proxyState) bashModeText(sessionID string, args []string) string {
 
 func (s *proxyState) networkText(sessionID string, args []string) string {
 	if len(args) != 1 {
-		return "usage: /network allow_all|allow_loopback|deny_all"
+		return "usage: /network allow_all|deny_all|custom"
 	}
 	return s.setOptionText(sessionID, "sandbox_net", args[0])
 }
@@ -158,7 +158,7 @@ func (s *proxyState) whitelistText(sessionID string, args []string) string {
 		}
 		p = current
 	}
-	commands := append([]string(nil), p.Whitelist...)
+	commands := append([]string{}, p.Whitelist...)
 	if len(args) == 0 || args[0] == "list" {
 		if len(commands) == 0 {
 			return "whitelist: (empty)"
@@ -183,7 +183,7 @@ func (s *proxyState) whitelistText(sessionID string, args []string) string {
 			commands = remove(commands, drop)
 		}
 	case "clear":
-		commands = nil
+		commands = []string{}
 	default:
 		return "usage: /whitelist [list|add|remove|clear] [command...]"
 	}
@@ -262,7 +262,7 @@ func contains(list []string, want string) bool {
 }
 
 func remove(list []string, drop string) []string {
-	out := list[:0]
+	out := make([]string, 0, len(list))
 	for _, item := range list {
 		if item != drop {
 			out = append(out, item)

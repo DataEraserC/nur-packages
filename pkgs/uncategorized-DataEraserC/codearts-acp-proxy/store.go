@@ -34,7 +34,7 @@ func (s *fileStore) load(sessionID string) (prefs, bool) {
 	if p.Permissions == nil {
 		p.Permissions = map[string]string{}
 	}
-	return p, true
+	return p.normalized(), true
 }
 
 func (s *fileStore) save(sessionID string, p prefs) error {

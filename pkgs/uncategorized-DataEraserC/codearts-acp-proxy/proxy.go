@@ -270,6 +270,9 @@ func (s *proxyState) mergeSessionResult(call pendingCall, result json.RawMessage
 	// answering yet: a missing option reads to the client as "this agent has
 	// no such setting", which is the gap this proxy exists to close.
 	p, stored := s.store.load(sessionID)
+	if stored {
+		p = p.normalized()
+	}
 	switch {
 	case s.kernel.waitReady() != nil:
 		if !stored {
@@ -490,7 +493,7 @@ func (s *proxyState) prefsFor(sessionID string) prefs {
 		return p
 	}
 	if p, ok := s.store.load(sessionID); ok {
-		return p
+		return p.normalized()
 	}
 	return defaultPrefs()
 }

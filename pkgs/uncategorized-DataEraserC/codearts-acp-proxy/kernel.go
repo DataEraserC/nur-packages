@@ -136,6 +136,9 @@ func (k *kernel) networkPolicy() (string, error) {
 }
 
 func (k *kernel) setNetworkPolicy(policy string) error {
+	if !validNetworkPolicy(policy) {
+		return fmt.Errorf("unsupported network policy %q", policy)
+	}
 	return k.sendJSON(http.MethodPost, "/sandbox/network-policy", map[string]string{"networkPolicy": policy}, nil)
 }
 
@@ -186,6 +189,9 @@ func (k *kernel) whitelist() ([]string, error) {
 }
 
 func (k *kernel) setWhitelist(commands []string) error {
+	if len(commands) == 0 {
+		commands = []string{}
+	}
 	return k.sendJSON(http.MethodPost, "/whitelist/global/white-list", map[string]any{
 		"action":     "modify",
 		"white_list": commands,

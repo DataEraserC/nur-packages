@@ -31,6 +31,18 @@
 - **`/sandbox/network-policy` 要求 kernel 进程有 `OPENCODE_CONFIG`**：没设就 500。proxy 因此总是注入
   它，并指向 kernel 真正读的配置文件（`codeagent.jsonc`，`PLUGIN_ENV=hc` 时是 `codearts.jsonc`）；
   `~/.config/opencode/opencode.json` 属于 opencode，借来当 kernel 配置会因未知键直接退出。
+- **网络策略只接受 vendor 支持的 `deny_all|allow_all|custom`**：`sandbox_net` 选项、`/network` 命令与
+  写入校验共用同一集合（包含 `custom` 以保证 readPrefs 读到 vendor 值时 `currentValue` 仍在 choices），
+  并在发 HTTP 前本地拒绝非法值；曾暴露的 `allow_loopback` 会被 sandbox daemon 以 `ParametersError`
+  拒绝，kernel 不结束工具调用，导致 sandbox/always_ask 下 bash 挂起。
+- **空白名单必须发 `"white_list":[]` 而不是 `null`**：kernel 对 `white_list:null` 返回 400。命令层
+  clear/remove 与 `prefs.apply` 全程保持非 nil 空切片，`kernel.setWhitelist` 再把 nil/空统一规范化为
+  `[]` 后序列化。
+- **旧快照里的非法网络策略要在读入时归一化**：历史版本的快照可能持久化 `allow_loopback`，而
+  vendor 与本地校验只接受 `deny_all|allow_all|custom`。`prefs.normalized` 把非法值回落到
+  `defaultPrefs().Network`，并在 `store.load`、`mergeSessionResult`、`prefsFor` 与 `apply` 四处
+  兜底，避免 `session/load|resume` 的 `apply` 报错导致响应丢掉 proxy options，以及
+  `config_option_update`（含 kernel 未就绪分支）渲染非法 `currentValue` 或把非法值发给 kernel。
 - **configOptions 要双向合并**：vendor 的 `session/set_config_option` 只回声 `model`/`mode`，client
   会用它整体替换自己的配置面板，所以这类应答、以及 vendor 主动发的 `config_option_update`，都必须
   把本包的选项补回去，否则改一次模型就丢一次开关。`session/new|load|resume` 的应答同样合并，并按

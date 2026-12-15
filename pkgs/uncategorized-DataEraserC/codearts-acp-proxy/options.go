@@ -33,6 +33,21 @@ var actionChoices = []choice{
 	{Value: "deny", Name: "deny"},
 }
 
+var networkChoices = []choice{
+	{Value: "allow_all", Name: "allow all", Description: "Any host"},
+	{Value: "deny_all", Name: "deny all", Description: "No network"},
+	{Value: "custom", Name: "custom", Description: "Hosts allowed by the sandbox configuration"},
+}
+
+func validNetworkPolicy(policy string) bool {
+	for _, c := range networkChoices {
+		if c.Value == policy {
+			return true
+		}
+	}
+	return false
+}
+
 // optionSpecs is the order clients see them in: the one that decides whether a
 // tool call runs at all comes first.
 var optionSpecs = []optionSpec{
@@ -50,11 +65,7 @@ var optionSpecs = []optionSpec{
 		ID:          "sandbox_net",
 		Name:        "Sandbox Network",
 		Description: "Network access allowed to commands running in the sandbox.",
-		Choices: []choice{
-			{Value: "allow_all", Name: "allow all", Description: "Any host"},
-			{Value: "allow_loopback", Name: "loopback only", Description: "127.0.0.1 only"},
-			{Value: "deny_all", Name: "deny all", Description: "No network"},
-		},
+		Choices:     networkChoices,
 	},
 	{
 		ID:          "perm_external_directory_read",
@@ -102,6 +113,16 @@ func defaultPrefs() prefs {
 	return p
 }
 
+// normalized replaces a network policy the vendor no longer accepts with the
+// default, so snapshots written by older proxies still load and never reach
+// the kernel with an unsupported value.
+func (p prefs) normalized() prefs {
+	if !validNetworkPolicy(p.Network) {
+		p.Network = defaultPrefs().Network
+	}
+	return p
+}
+
 // readPrefs takes the current values from the kernel.
 func readPrefs(k settings) (prefs, error) {
 	p := defaultPrefs()
@@ -116,7 +137,7 @@ func readPrefs(k settings) (prefs, error) {
 	if err != nil {
 		return p, err
 	}
-	if policy != "" {
+	if validNetworkPolicy(policy) {
 		p.Network = policy
 	}
 	rules, err := k.permissions()
@@ -143,6 +164,7 @@ func readPrefs(k settings) (prefs, error) {
 // call time or kept in kernel memory, so this is what makes the values real;
 // writing files under the kernel's data directory would not be picked up.
 func (p prefs) apply(k settings) error {
+	p = p.normalized()
 	if mode, err := k.bashMode(); err != nil {
 		return err
 	} else if mode != p.BashMode {
@@ -176,7 +198,7 @@ func (p prefs) apply(k settings) error {
 			return err
 		}
 	}
-	wantCommands := append([]string(nil), p.Whitelist...)
+	wantCommands := append([]string{}, p.Whitelist...)
 	have, err := k.whitelist()
 	if err != nil {
 		return err

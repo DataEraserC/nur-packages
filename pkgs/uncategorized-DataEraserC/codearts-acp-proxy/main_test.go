@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -231,6 +232,24 @@ func TestStoreRoundTrip(t *testing.T) {
 	}
 }
 
+func TestStoreLoadNormalizesLegacyNetworkPolicy(t *testing.T) {
+	store := newStore(t.TempDir())
+	if err := os.MkdirAll(filepath.Dir(store.path("ses_legacy")), 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	legacy := `{"bashMode":"sandbox","network":"allow_loopback","permissions":{}}`
+	if err := os.WriteFile(store.path("ses_legacy"), []byte(legacy), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	got, ok := store.load("ses_legacy")
+	if !ok {
+		t.Fatal("legacy snapshot not loaded")
+	}
+	if got.Network != defaultPrefs().Network {
+		t.Fatalf("network = %q, want fallback %q", got.Network, defaultPrefs().Network)
+	}
+}
+
 func TestKernelSetPermissionKeepsOtherRules(t *testing.T) {
 	var put []permissionRule
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -292,6 +311,63 @@ func TestKernelWhitelistRoundTrip(t *testing.T) {
 	}
 	if strings.Join(posted, ",") != "ls,cat" {
 		t.Fatalf("posted = %q", posted)
+	}
+}
+
+func TestKernelSetWhitelistEmptySendsArray(t *testing.T) {
+	bodies := make(chan string, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/whitelist/global/white-list" {
+			http.NotFound(w, r)
+			return
+		}
+		raw, _ := io.ReadAll(r.Body)
+		bodies <- string(raw)
+	}))
+	defer server.Close()
+
+	k := newKernel(server.URL)
+	for _, commands := range [][]string{nil, []string{}} {
+		if err := k.setWhitelist(commands); err != nil {
+			t.Fatalf("setWhitelist(%v): %v", commands, err)
+		}
+		raw := <-bodies
+		if !strings.Contains(raw, `"white_list":[]`) {
+			t.Fatalf("body %s does not contain \"white_list\":[]", raw)
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(raw), &fields); err != nil {
+			t.Fatalf("body %s: %v", raw, err)
+		}
+		if got := string(fields["white_list"]); got != "[]" {
+			t.Fatalf("white_list = %s, want []", got)
+		}
+	}
+}
+
+func TestKernelSetNetworkPolicyValidatesLocally(t *testing.T) {
+	bodies := make(chan string, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		bodies <- string(raw)
+	}))
+	defer server.Close()
+
+	k := newKernel(server.URL)
+	if err := k.setNetworkPolicy("allow_loopback"); err == nil {
+		t.Fatal("unsupported policy accepted")
+	}
+	select {
+	case raw := <-bodies:
+		t.Fatalf("unsupported policy sent to kernel: %s", raw)
+	default:
+	}
+	if err := k.setNetworkPolicy("custom"); err != nil {
+		t.Fatalf("custom policy: %v", err)
+	}
+	raw := <-bodies
+	if !strings.Contains(raw, `"networkPolicy":"custom"`) {
+		t.Fatalf("body = %s", raw)
 	}
 }
 
