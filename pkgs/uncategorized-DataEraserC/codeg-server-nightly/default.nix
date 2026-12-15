@@ -62,13 +62,16 @@ let
       zstd
     ];
     postBuild = ''
+      cargo build --release --no-default-features --features server-bin --bin codeg-server
       cargo build --release -p codeg-mcp -p codeg-cli -p codeg-computer-helper
     '';
     installPhase = ''
       runHook preInstall
       mkdir -p $out/bin
       for b in codeg-server codeg-mcp codeg-cli codeg-computer-helper; do
-        install -Dm755 "target/release/$b" "$out/bin/$b"
+        bin=$(find "$NIX_BUILD_TOP" -type f -path "*/release/$b" -print -quit)
+        if [ -z "$bin" ]; then echo "codeg-server-nightly: missing $b" >&2; exit 1; fi
+        install -Dm755 "$bin" "$out/bin/$b"
       done
       runHook postInstall
     '';
