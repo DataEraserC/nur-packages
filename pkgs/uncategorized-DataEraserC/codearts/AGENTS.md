@@ -6,6 +6,7 @@
 - **版本检查要保留 HOME**：`--version` 由 Bun 运行时处理，会写 `$HOME/.cache`/`$HOME/.local/state/codeartsdoer`；配合 `writableTmpDirAsHomeHook` + `versionCheckKeepEnvironment = "HOME"` 才能通过。
 - **版本探测用 versioninfo JSON**：`codearts_cli_versioninfo_v1.0.json` 列出全平台 URL，脚本按 `.os == linux and .arch == x64/arm64` 过滤（排除 `x64-baseline`、`x64-musl` 等变体），版本号从 URL 的 `codearts-install-<ver>-linux-x64.tar.gz` 解析。
 - **Bun 二进制同样 `dontStrip = true;`**（同 codebuddy，strip 会删掉段外 payload）。
+- **启动器无条件覆盖 `KERNEL_DATA_DIR`，已改成默认值（2026-12-15）**：上游脚本 `export KERNEL_DATA_DIR="$HOME/.codeartsdoer/cli-data"` 会把调用方显式传入的数据目录覆盖掉，内核因此永远只认账号目录，谁都无法为单次运行指定私有数据目录。installPhase 的 `substituteInPlace` 把它换成 `"${KERNEL_DATA_DIR:-$HOME/...}"`（四个包共享同一处理：CN/intl 各一份脚本）。默认行为不变，只有显式设置时才生效——`codearts-acp-proxy` 的每 chat 隔离就依赖这一条；启动器若不认这个变量，proxy 会在 kernel 设置 API 起来后检测到 run 目录里没有 `log` 并打 stderr 警告。
 
 ## QP 黑名单补丁（方案四，2026-11-29 落地）
 

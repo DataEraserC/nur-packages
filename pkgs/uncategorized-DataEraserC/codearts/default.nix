@@ -75,8 +75,14 @@ stdenv.mkDerivation (finalAttrs: {
     install -Dm755 agentkernel $out/libexec/codearts/bin/codearts
     install -Dm644 codearts $out/libexec/codearts/codearts
     chmod +x $out/libexec/codearts/codearts
+    # The launcher overwrites KERNEL_DATA_DIR from $HOME, so an explicitly
+    # chosen data directory never reached the kernel. Default it instead: a
+    # caller that sets it (codearts-acp-proxy's per-chat directory) keeps its
+    # value, everything else behaves exactly as before.
     substituteInPlace $out/libexec/codearts/codearts \
-      --replace-fail '#!/usr/bin/env bash' '#!${stdenv.shell}'
+      --replace-fail '#!/usr/bin/env bash' '#!${stdenv.shell}' \
+      --replace-fail 'export KERNEL_DATA_DIR="$HOME/.codeartsdoer/cli-data"' \
+      'export KERNEL_DATA_DIR="''${KERNEL_DATA_DIR:-$HOME/.codeartsdoer/cli-data}"'
 
     # The bash tool runs every command through a sandbox runner that the
     # kernel otherwise extracts on first start from its own payload: a

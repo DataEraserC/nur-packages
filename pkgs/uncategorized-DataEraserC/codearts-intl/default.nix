@@ -75,8 +75,12 @@ stdenv.mkDerivation (finalAttrs: {
     install -Dm755 agentkernel $out/libexec/codearts-intl/bin/codearts
     install -Dm644 codearts $out/libexec/codearts-intl/codearts
     chmod +x $out/libexec/codearts-intl/codearts
+    # Same KERNEL_DATA_DIR fix as the CN package: honour an explicitly chosen
+    # data directory instead of always deriving it from $HOME.
     substituteInPlace $out/libexec/codearts-intl/codearts \
-      --replace-fail '#!/usr/bin/env bash' '#!${stdenv.shell}'
+      --replace-fail '#!/usr/bin/env bash' '#!${stdenv.shell}' \
+      --replace-fail 'export KERNEL_DATA_DIR="$HOME/.codeartsdoer/cli-data"' \
+      'export KERNEL_DATA_DIR="''${KERNEL_DATA_DIR:-$HOME/.codeartsdoer/cli-data}"'
 
     # Same sandbox runner as the CN package (shared script): the bash tool
     # runs every command through a runner the kernel otherwise extracts on
