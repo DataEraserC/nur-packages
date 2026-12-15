@@ -20,7 +20,11 @@ buildNpmPackage (finalAttrs: {
 
   nodejs = nodejs_24;
 
-  npmDepsHash = "sha256-R3RFTB7Trm75fbVsCtFo+wb/jRTrIG4ZC5kKDQdQHKo=";
+  npmDepsHash = "sha256-mGL7FMQ6yBjgckxJtfJcoQ3KenAosU8DtVbki2skpao=";
+
+  # make-fetch-happen may write to the npm cache during a no-integrity fetch;
+  # the npm-deps cache is read-only in the sandbox, so allow a writable copy.
+  makeCacheWritable = true;
 
   postPatch = ''
     ${lib.getExe' nodejs_24 "node"} --eval '
