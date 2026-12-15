@@ -2,6 +2,7 @@
 #!nix-shell -i python3 -p python3
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -12,6 +13,10 @@ DEFAULT_BATCH_SIZE = 2
 # The own-package rules (directories + passthru.ownPackage) live in
 # helpers/own-packages.nix, shared with the auto-update selection
 # (tools/update-package --own via the runner's predicate argument).
+#
+# BUILD_ONLY (env, optional): comma/space separated own-package names. When set,
+# only those packages are built, so a single package (e.g. codeg-server-nightly)
+# can be built and cached without touching unrelated, possibly-broken packages.
 
 
 def candidates():
@@ -105,11 +110,30 @@ def build_batch(attrs, failed):
         push_and_clean(1)
 
 
+def apply_build_only(names):
+    only = os.environ.get("BUILD_ONLY", "").strip()
+    if not only:
+        return names
+    wanted = [token for token in re.split(r"[,\s]+", only) if token]
+    selected = [name for name in names if name in wanted]
+    missing = [name for name in wanted if name not in names]
+    if missing:
+        print(
+            "warning: BUILD_ONLY entries are not own packages: " + ", ".join(missing),
+            file=sys.stderr,
+        )
+    if not selected:
+        print("no requested packages to build: " + ", ".join(wanted), file=sys.stderr)
+        sys.exit(1)
+    print("BUILD_ONLY -> " + ", ".join(selected))
+    return selected
+
+
 def main():
     batch_size = int(os.environ.get("BATCH_SIZE", str(DEFAULT_BATCH_SIZE)))
     if batch_size < 1:
         batch_size = DEFAULT_BATCH_SIZE
-    names = candidates()
+    names = apply_build_only(candidates())
     print(f"found {len(names)} own packages, batch size {batch_size}")
     failed = []
     for i in range(0, len(names), batch_size):
