@@ -122,6 +122,10 @@ buildGo127Module (finalAttrs: {
 
   subPackages = [ "cmd/webmux" ];
 
+  # cmd/webmux tests spawn a cloudflared tunnel and hit the network, which fails
+  # in the sandbox; skip checks for packaging.
+  doCheck = false;
+
   preBuild = ''
     mkdir -p web/dist
     cp ${frontendDist}/embed.zip web/dist/embed.zip
