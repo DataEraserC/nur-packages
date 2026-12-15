@@ -47,6 +47,8 @@ type proxyState struct {
 	sessionCtx    map[string]sessionContext
 	syntheticIDs  map[string]bool
 	toVendor      chan []byte
+	steer         map[string]json.RawMessage
+	nextSteer     int
 
 	clientFormElicitation bool
 	prompts               map[string]*activePrompt
@@ -102,6 +104,7 @@ func newProxyState(out io.Writer, resumeID string, models *modelStore) *proxySta
 		pendingPauses: map[string]*pauseRequest{},
 		elicitations:  map[string]*elicitationWait{},
 		resumePrompts: map[string]string{},
+		steer:         map[string]json.RawMessage{},
 	}
 	if models != nil {
 		go models.models()
@@ -306,6 +309,8 @@ func (s *proxyState) interceptClient(line []byte) []byte {
 			return nil
 		}
 		return s.injectBinding(line, msg.Params)
+	case "_session/steering":
+		return s.steeringRequest(msg.ID, msg.Params)
 	}
 	return line
 }
@@ -596,6 +601,10 @@ func (s *proxyState) rewriteServer(line []byte) []byte {
 		idText = string(id)
 	}
 
+	if clientID, found := s.takeSteer(idText); found {
+		return steeringAnswer(clientID, msg["result"], msg["error"])
+	}
+
 	s.mu.Lock()
 	if s.initID != "" && string(id) == s.initID {
 		_, hasResult := msg["result"]
@@ -609,7 +618,7 @@ func (s *proxyState) rewriteServer(line []byte) []byte {
 		if !hasResult {
 			return line
 		}
-		patched, err := addListCapability(msg["result"])
+		patched, err := patchInitializeResult(msg["result"])
 		if err != nil {
 			return line
 		}
