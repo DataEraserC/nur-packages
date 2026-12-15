@@ -77,7 +77,7 @@ stdenv.mkDerivation (finalAttrs: {
     owner = "tuxKOH";
     repo = "CyIME";
     rev = "d177333626fcc8a69c39419527809a57e084d094";
-    hash = "sha256-AzH1rZFqEH8sovZZfJykvsEmCedEZWigQFHWHl6/PdE=";
+    hash = "sha256-CAfzSkWiZP++jhrHdc1FvMuBhTi0Zyu1nhpOytXSsj0=";
   };
   __structuredAttrs = true;
   strictDeps = true;
