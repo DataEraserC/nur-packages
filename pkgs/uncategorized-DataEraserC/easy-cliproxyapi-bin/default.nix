@@ -22,10 +22,10 @@
 }:
 stdenv.mkDerivation (finalAttrs: {
   pname = "easy-cliproxyapi-bin";
-  version = "0.3.147";
+  version = "0.3.150";
   src = fetchurl {
     url = "https://github.com/router-for-me/EasyCLIProxyAPI/releases/download/v${finalAttrs.version}/EasyCLIProxyAPI-v${finalAttrs.version}-Linux-amd64.tar.gz";
-    hash = "sha256-Ufg/CyQBkAjvH+YjLMzZBOF56SGZhJVNaF5dGor0Ow0=";
+    hash = "sha256-sQrkxY1vRFmKleZZVdptcmTgpKlESrwkI0eQbC0cQXU=";
   };
 
   nativeBuildInputs = [

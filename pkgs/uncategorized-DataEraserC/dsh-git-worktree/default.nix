@@ -12,14 +12,14 @@ if inputs == null then
 else
   dshPkgs.dsh.buildDshBundle (finalAttrs: {
     pname = "dsh-git-worktree";
-    version = "0.12.6";
+    version = "0.12.7";
 
     src = fetchurl {
       url = "https://registry.npmjs.org/dsh-git-worktree/-/dsh-git-worktree-${finalAttrs.version}.tgz";
-      hash = "sha256-zn48tAHcRiKKnCmZySh0JP7jyqMw8JKwFsXS005nfQY=";
+      hash = "sha256-8vca9ZJSmClbBDgLblP980vgjRqrlHERFdZ/imzCx6g=";
     };
 
-    npmDepsHash = "sha256-QBTL8RFWBkHM6jfsuLqBJI4Od6TRyfERlXQXCFOs28w=";
+    npmDepsHash = "sha256-qgHrUC/jsW93BSqOnTaKHWufEEqqwtFQf04pCOizcfU=";
 
     npmFlags = [
       "--legacy-peer-deps"

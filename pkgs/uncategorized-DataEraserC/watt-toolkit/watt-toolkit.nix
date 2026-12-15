@@ -8,13 +8,13 @@
 }:
 buildDotnetModule rec {
   pname = "watt-toolkit";
-  version = "3.4.0-unstable-2026-12-13";
+  version = "3.4.0-unstable-2026-12-15";
 
   src = fetchFromGitHub {
     owner = "BeyondDimension";
     repo = "SteamTools";
-    rev = "3cd87a579b8a4ce96879590507b424f94ee6c5a3";
-    hash = "sha256-2KIShVwTlUjfm5NXlaF8s/8PI4ds36I2M/wgTAQfYv0=";
+    rev = "d0a2a26036026dc261c4e455c692efc74333ff05";
+    hash = "sha256-iV+jgSBsAzjKY6so/etczA1Hvly0bNM4WD6C4njdUeA=";
     fetchSubmodules = true;
   };
 
