@@ -60,6 +60,7 @@ let
       openssl
       sqlite
       zstd
+      stdenv.cc.cc.lib
     ];
     postBuild = ''
       cargo build --release --no-default-features --features server-bin --bin codeg-server
