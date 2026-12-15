@@ -356,12 +356,16 @@ func steeringAnswer(id json.RawMessage, result, rpcError json.RawMessage) []byte
 	if len(result) == 0 || string(result) == "null" || json.Unmarshal(result, &res) != nil {
 		return errorAnswer(id, -32603, "session/steer failed")
 	}
-	outcome := "failed"
+	outcome := ""
 	switch {
 	case res.Steered:
 		outcome = "injected"
 	case res.Reason == "idle":
 		outcome = "promptRequired"
+	case res.Reason != "":
+		return errorAnswer(id, -32603, "session/steer failed: "+res.Reason)
+	default:
+		return errorAnswer(id, -32603, "session/steer failed")
 	}
 	out, err := json.Marshal(map[string]json.RawMessage{
 		"jsonrpc": json.RawMessage(`"2.0"`),

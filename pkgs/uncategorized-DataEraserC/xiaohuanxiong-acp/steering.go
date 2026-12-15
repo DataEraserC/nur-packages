@@ -92,9 +92,10 @@ func (s *proxyState) takeSteer(vendorID string) (json.RawMessage, bool) {
 
 // steeringAnswer maps the vendor's _inject reply to WebMux's outcome
 // vocabulary. A protocol-level JSON-RPC error keeps its code and message.
-// Among result-level rejections, no_active_turn (the session is idle) becomes
-// promptRequired so the client falls back to a normal prompt; everything else
-// is a failed injection.
+// Among result-level replies, ok becomes injected and no_active_turn (the
+// session is idle) becomes promptRequired so the client falls back to a normal
+// prompt; any other result-level rejection becomes a JSON-RPC error keeping the
+// vendor error text.
 func steeringAnswer(id json.RawMessage, result, rpcError json.RawMessage) []byte {
 	if len(rpcError) > 0 && string(rpcError) != "null" {
 		out, err := json.Marshal(map[string]json.RawMessage{
@@ -114,12 +115,16 @@ func steeringAnswer(id json.RawMessage, result, rpcError json.RawMessage) []byte
 	if len(result) == 0 || string(result) == "null" || json.Unmarshal(result, &res) != nil {
 		return errorAnswer(id, -32603, "steering request failed")
 	}
-	outcome := "failed"
+	outcome := ""
 	switch {
 	case res.OK:
 		outcome = "injected"
 	case res.Error == "no_active_turn":
 		outcome = "promptRequired"
+	case res.Error != "":
+		return errorAnswer(id, -32603, "steering request failed: "+res.Error)
+	default:
+		return errorAnswer(id, -32603, "steering request failed")
 	}
 	body, err := json.Marshal(struct {
 		Outcome string `json:"outcome"`

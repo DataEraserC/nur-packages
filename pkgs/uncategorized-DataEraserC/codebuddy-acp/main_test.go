@@ -354,8 +354,6 @@ func TestSteeringTranslatesToVendorSessionSteer(t *testing.T) {
 	}{
 		{name: "injected", result: `{"steered":true,"ownerRequestId":"req-1"}`, outcome: "injected"},
 		{name: "idle race", result: `{"steered":false,"reason":"idle"}`, outcome: "promptRequired"},
-		{name: "rejected content", result: `{"steered":false}`, outcome: "failed"},
-		{name: "stale turn", result: `{"steered":false,"reason":"stale"}`, outcome: "failed"},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
@@ -380,6 +378,86 @@ func TestSteeringTranslatesToVendorSessionSteer(t *testing.T) {
 			}
 			if response.ID != "steer-1" || response.Result.Outcome != tt.outcome {
 				t.Fatalf("steering answer = %s, want id steer-1 outcome %s", answer, tt.outcome)
+			}
+		})
+	}
+}
+
+func TestSteeringResultRejectionReturnsRPCError(t *testing.T) {
+	cases := []struct {
+		name    string
+		result  string
+		message string
+	}{
+		{name: "unspecified rejection", result: `{"steered":false}`, message: "session/steer failed"},
+		{name: "stale turn", result: `{"steered":false,"reason":"stale"}`, message: "session/steer failed: stale"},
+		{name: "rejected content", result: `{"steered":false,"reason":"content_rejected"}`, message: "session/steer failed: content_rejected"},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			state := newProxyState(io.Discard)
+			request := []byte(`{"jsonrpc":"2.0","id":"steer-1","method":"_session/steering","params":{"sessionId":"s1","prompt":[{"type":"text","text":"focus"}]}}` + "\n")
+			translated := state.interceptClient(request)
+			var vendorRequest struct {
+				ID string `json:"id"`
+			}
+			if err := json.Unmarshal(translated, &vendorRequest); err != nil {
+				t.Fatal(err)
+			}
+			vendorResponse := []byte(fmt.Sprintf(`{"jsonrpc":"2.0","id":%q,"result":%s}`+"\n", vendorRequest.ID, tt.result))
+			answer := state.rewriteServer(vendorResponse)
+			var response struct {
+				ID     string          `json:"id"`
+				Result json.RawMessage `json:"result"`
+				Error  *struct {
+					Code    int    `json:"code"`
+					Message string `json:"message"`
+				} `json:"error"`
+			}
+			if err := json.Unmarshal(answer, &response); err != nil {
+				t.Fatalf("unmarshal steering answer: %v\n%s", err, answer)
+			}
+			if response.ID != "steer-1" || len(response.Result) != 0 || response.Error == nil || response.Error.Code != -32603 || response.Error.Message != tt.message {
+				t.Fatalf("steering answer = %s, want id steer-1 error -32603 %q", answer, tt.message)
+			}
+		})
+	}
+}
+
+func TestSteeringMalformedResultReturnsRPCError(t *testing.T) {
+	cases := []struct {
+		name string
+		body func(vendorID string) string
+	}{
+		{name: "missing result", body: func(id string) string { return fmt.Sprintf(`{"jsonrpc":"2.0","id":%q}`, id) }},
+		{name: "null result", body: func(id string) string { return fmt.Sprintf(`{"jsonrpc":"2.0","id":%q,"result":null}`, id) }},
+		{name: "non-object result", body: func(id string) string { return fmt.Sprintf(`{"jsonrpc":"2.0","id":%q,"result":"oops"}`, id) }},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			state := newProxyState(io.Discard)
+			request := []byte(`{"jsonrpc":"2.0","id":"steer-1","method":"_session/steering","params":{"sessionId":"s1","prompt":[{"type":"text","text":"focus"}]}}` + "\n")
+			translated := state.interceptClient(request)
+			var vendorRequest struct {
+				ID string `json:"id"`
+			}
+			if err := json.Unmarshal(translated, &vendorRequest); err != nil {
+				t.Fatal(err)
+			}
+			answer := state.rewriteServer([]byte(tt.body(vendorRequest.ID) + "\n"))
+			var response struct {
+				ID     string          `json:"id"`
+				Result json.RawMessage `json:"result"`
+				Error  *struct {
+					Code    int    `json:"code"`
+					Message string `json:"message"`
+				} `json:"error"`
+			}
+			if err := json.Unmarshal(answer, &response); err != nil {
+				t.Fatalf("unmarshal steering answer: %v\n%s", err, answer)
+			}
+			if response.ID != "steer-1" || len(response.Result) != 0 || response.Error == nil || response.Error.Code != -32603 || response.Error.Message != "session/steer failed" {
+				t.Fatalf("steering answer = %s", answer)
 			}
 		})
 	}
