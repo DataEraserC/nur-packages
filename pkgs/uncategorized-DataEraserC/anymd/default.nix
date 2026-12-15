@@ -3,6 +3,9 @@
   cmake,
   fetchFromGitHub,
   nix-update-script,
+  oniguruma,
+  pkg-config,
+  python3,
   rustPlatform,
   versionCheckHook,
 }:
@@ -21,7 +24,14 @@ rustPlatform.buildRustPackage (finalAttrs: {
 
   cargoHash = "sha256-EsaOav5iqgkZjMSZwHwrOpyHrXF/CrUKCfaIbuefKT8=";
 
-  nativeBuildInputs = [ cmake ];
+  nativeBuildInputs = [
+    cmake
+    pkg-config
+  ];
+
+  buildInputs = [ oniguruma ];
+
+  nativeCheckInputs = [ python3 ];
 
   nativeInstallCheckInputs = [ versionCheckHook ];
   doInstallCheck = true;
