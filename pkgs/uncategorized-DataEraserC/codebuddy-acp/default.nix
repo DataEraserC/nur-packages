@@ -60,7 +60,7 @@ buildGoModule (finalAttrs: {
   };
 
   meta = {
-    description = "ACP proxy for CodeBuddy that adds the missing session/list capability";
+    description = "ACP proxy for CodeBuddy that adds session/list and steering compatibility";
     homepage = "https://github.com/DataEraserC/nur-packages";
     license = lib.licenses.mit;
     mainProgram = "codebuddy-acp";

@@ -134,8 +134,9 @@ WebMux upstream 不承载下游实例；`webmux-acp` 的打包由 webmux-anonymo
 本包不是跨 agent 通用 proxy。它只：
 
 - 转发 vendor CodeBuddy ACP；
-- 在 initialize response 中补 `sessionCapabilities.list`；
+- 在 initialize response 中补 `sessionCapabilities.list` 与顶层 `_meta.steering.supported`；
 - 本地实现 `session/list`，从 CodeBuddy transcript 恢复 ID/cwd/title/updatedAt；
+- 把 WebMux 的 `_session/steering` 请求翻译成 vendor `session/steer`（`prompt` → `contentBlocks`），保留客户端 JSON-RPC id，并把 vendor 的 `{steered,reason}` 映射回 `outcome`：`steered:true` → `injected`，`reason:"idle"` → `promptRequired`，其余拒绝 → `failed`；vendor 错误保留错误码与消息；
 - 其它 JSON-RPC 帧逐行透传。
 
 会话时间使用 RFC3339Nano，cwd 从 transcript 内容恢复，数据根按以下三态跟随 CodeBuddy 配置：`CODEBUDDY_CONFIG_DIR` 未设置时使用 `$HOME/.codebuddy/projects`；设置为非空时使用其 `projects` 子目录；显式设置为空是无效的显式配置，`session/list` 返回空列表且不得回退默认 profile。
@@ -233,12 +234,12 @@ nix-config 通过一个 `WEBMUX_ACP_AGENTS` JSON 定义 direct、canonical wrapp
 
 | 需求          | 自动化证据                                                                                                                                                                                                                      |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| WM-ACP-01..03 | exact match/path first token/no scan/empty args/connector per command tests                                                                                                                                                     |
+| WM-ACP-01..03 | exact match/path first token/no scan/empty args/connector per command tests；声明 agent 的 `_session/steering` 接口与 idleBehavior 测试 |
 | WM-ACP-04     | env bash、bare bash、zsh startup argv 与 fd 3 tests                                                                                                                                                                             |
 | WM-ACP-05     | native root 与 launcher 0/1/2 matching child、child cwd、declared command 对 foreign signal 优先级 tests                                                                                                                              |
 | WM-ACP-06     | strict JSON、limits、skip/conflict/no panic、constructor wiring、service render round-trip tests                                                                                                                                |
 | PKG-01..04    | build definition/dependency identity、base/tip ancestry、逐 commit 身份、range scope/source hash、Nix builds、explicit internal Go tests                                                                                   |
-| CB-01..03     | dispatch/argv/env/transport ordering/initialize/session-list tests、`bin/` listing                                                                                                                                              |
+| CB-01..03     | dispatch/argv/env/transport ordering/initialize（含 steering 声明）/session-list/steering 翻译（injected、promptRequired、failed、错误 id 保留、非法参数）tests、`bin/` listing |
 | ZC-01..04     | `zcode-cli`/`zcode-acp` installCheck（`bin/` listing、`--version`、ACP initialize smoke）、focused Nix expected-output test（app keys、共享 state key、无 WebMux 声明）、target host build、真实 vendor ACP smoke（initialize/session/list）、`app-server --stdio` 启动健康 |
 | QC-01..04     | `update.sh` 幂等 no-op、双平台 `nix build` 与 `--version` installCheck、真实 `--acp` initialize smoke（`agentInfo.name`、`sessionCapabilities`）、focused Nix expected-output test（module 开关、state key 与桌面端分离、spec 行、`preserveDirectories` 折叠、CN 两条 wrapped 命令、无直连声明） |
 | NC-01..03     | focused Nix expected-output test（canonical app/CLI alias/old-key removal/exact bindings）、生产 spec runtime test（canonical/legacy/default/userDataDir）、shell syntax、module eval、target host build、state path assertions |

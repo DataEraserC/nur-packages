@@ -16,6 +16,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -54,9 +56,11 @@ type listResponse struct {
 }
 
 type proxyState struct {
-	mu     sync.Mutex
-	initID string
-	out    *frameWriter
+	mu        sync.Mutex
+	initID    string
+	steer     map[string]json.RawMessage
+	nextSteer int
+	out       *frameWriter
 }
 
 type frameWriter struct {
@@ -248,10 +252,7 @@ func (s *proxyState) interceptClient(line []byte) []byte {
 	var msg struct {
 		ID     json.RawMessage `json:"id"`
 		Method string          `json:"method"`
-		Params struct {
-			Cwd    string `json:"cwd"`
-			Cursor string `json:"cursor"`
-		} `json:"params"`
+		Params json.RawMessage `json:"params"`
 	}
 	if json.Unmarshal(line, &msg) != nil || len(msg.ID) == 0 {
 		return line
@@ -259,14 +260,131 @@ func (s *proxyState) interceptClient(line []byte) []byte {
 	switch msg.Method {
 	case "initialize":
 		s.mu.Lock()
-		s.initID = string(msg.ID)
+		s.initID = canonicalJSON(msg.ID)
 		s.mu.Unlock()
 		return line
 	case "session/list":
-		_, _ = s.out.Write(listAnswer(msg.ID, msg.Params.Cwd, msg.Params.Cursor))
+		var params struct {
+			Cwd    string `json:"cwd"`
+			Cursor string `json:"cursor"`
+		}
+		_ = json.Unmarshal(msg.Params, &params)
+		_, _ = s.out.Write(listAnswer(msg.ID, params.Cwd, params.Cursor))
 		return nil
+	case "_session/steering":
+		return s.steeringRequest(msg.ID, msg.Params)
 	}
 	return line
+}
+
+// steeringRequest translates the generic _session/steering extension into
+// CodeBuddy's session/steer request, keeping the client id for the reply.
+func (s *proxyState) steeringRequest(id, params []byte) []byte {
+	var in struct {
+		SessionID string          `json:"sessionId"`
+		Prompt    json.RawMessage `json:"prompt"`
+	}
+	if json.Unmarshal(params, &in) != nil || in.SessionID == "" || len(in.Prompt) == 0 || string(in.Prompt) == "null" {
+		_, _ = s.out.Write(errorAnswer(id, -32602, "invalid _session/steering params"))
+		return nil
+	}
+	vendorID := s.registerSteer(id)
+	body, err := json.Marshal(struct {
+		SessionID     string          `json:"sessionId"`
+		ContentBlocks json.RawMessage `json:"contentBlocks"`
+	}{
+		SessionID:     in.SessionID,
+		ContentBlocks: in.Prompt,
+	})
+	if err != nil {
+		s.takeSteer(vendorID)
+		_, _ = s.out.Write(errorAnswer(id, -32603, "invalid _session/steering params"))
+		return nil
+	}
+	out, err := json.Marshal(map[string]json.RawMessage{
+		"jsonrpc": json.RawMessage(`"2.0"`),
+		"id":      json.RawMessage(jsonString(vendorID)),
+		"method":  json.RawMessage(`"session/steer"`),
+		"params":  body,
+	})
+	if err != nil {
+		s.takeSteer(vendorID)
+		_, _ = s.out.Write(errorAnswer(id, -32603, "invalid _session/steering params"))
+		return nil
+	}
+	return append(out, '\n')
+}
+
+func (s *proxyState) registerSteer(clientID json.RawMessage) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.nextSteer++
+	vendorID := "codebuddy-acp-steer-" + strconv.Itoa(s.nextSteer)
+	if s.steer == nil {
+		s.steer = make(map[string]json.RawMessage)
+	}
+	s.steer[vendorID] = clientID
+	return vendorID
+}
+
+func (s *proxyState) takeSteer(vendorID string) (json.RawMessage, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	clientID, ok := s.steer[vendorID]
+	if ok {
+		delete(s.steer, vendorID)
+	}
+	return clientID, ok
+}
+
+func steeringAnswer(id json.RawMessage, result, rpcError json.RawMessage) []byte {
+	if len(rpcError) > 0 && string(rpcError) != "null" {
+		out, err := json.Marshal(map[string]json.RawMessage{
+			"jsonrpc": json.RawMessage(`"2.0"`),
+			"id":      id,
+			"error":   rpcError,
+		})
+		if err == nil {
+			return append(out, '\n')
+		}
+		return errorAnswer(id, -32603, "session/steer failed")
+	}
+	var res struct {
+		Steered bool   `json:"steered"`
+		Reason  string `json:"reason"`
+	}
+	if len(result) == 0 || string(result) == "null" || json.Unmarshal(result, &res) != nil {
+		return errorAnswer(id, -32603, "session/steer failed")
+	}
+	outcome := "failed"
+	switch {
+	case res.Steered:
+		outcome = "injected"
+	case res.Reason == "idle":
+		outcome = "promptRequired"
+	}
+	out, err := json.Marshal(map[string]json.RawMessage{
+		"jsonrpc": json.RawMessage(`"2.0"`),
+		"id":      id,
+		"result":  json.RawMessage(fmt.Sprintf(`{"outcome":%q}`, outcome)),
+	})
+	if err != nil {
+		return errorAnswer(id, -32603, "session/steer failed")
+	}
+	return append(out, '\n')
+}
+
+func jsonString(s string) string {
+	out, _ := json.Marshal(s)
+	return string(out)
+}
+
+func canonicalJSON(raw []byte) string {
+	var b bytes.Buffer
+	if err := json.Compact(&b, raw); err != nil {
+		return string(raw)
+	}
+	return b.String()
 }
 
 // rewriteServer injects the session/list capability into the initialize
@@ -280,8 +398,13 @@ func (s *proxyState) rewriteServer(line []byte) []byte {
 	if !ok {
 		return line
 	}
+	if vendorID, ok := jsonStringValue(id); ok {
+		if clientID, found := s.takeSteer(vendorID); found {
+			return steeringAnswer(clientID, msg["result"], msg["error"])
+		}
+	}
 	s.mu.Lock()
-	if s.initID == "" || string(id) != s.initID {
+	if s.initID == "" || canonicalJSON(id) != s.initID {
 		s.mu.Unlock()
 		return line
 	}
@@ -298,7 +421,7 @@ func (s *proxyState) rewriteServer(line []byte) []byte {
 	if !ok {
 		return line
 	}
-	patched, err := addListCapability(result)
+	patched, err := patchInitializeResult(result)
 	if err != nil {
 		return line
 	}
@@ -308,6 +431,51 @@ func (s *proxyState) rewriteServer(line []byte) []byte {
 		return line
 	}
 	return append(out, '\n')
+}
+
+func jsonStringValue(raw json.RawMessage) (string, bool) {
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return "", false
+	}
+	return s, true
+}
+
+// patchInitializeResult adds the session/list capability and declares the
+// steering extension the proxy translates.
+func patchInitializeResult(result json.RawMessage) (json.RawMessage, error) {
+	patched, err := addListCapability(result)
+	if err != nil {
+		return nil, err
+	}
+	var res map[string]json.RawMessage
+	if err := json.Unmarshal(patched, &res); err != nil {
+		return nil, err
+	}
+	meta := map[string]json.RawMessage{}
+	if raw, ok := res["_meta"]; ok && len(raw) > 0 && string(raw) != "null" {
+		if err := json.Unmarshal(raw, &meta); err != nil {
+			return nil, err
+		}
+	}
+	steering := map[string]json.RawMessage{}
+	if raw, ok := meta["steering"]; ok && len(raw) > 0 && string(raw) != "null" {
+		if err := json.Unmarshal(raw, &steering); err != nil {
+			return nil, err
+		}
+	}
+	steering["supported"] = json.RawMessage(`true`)
+	encoded, err := json.Marshal(steering)
+	if err != nil {
+		return nil, err
+	}
+	meta["steering"] = encoded
+	encoded, err = json.Marshal(meta)
+	if err != nil {
+		return nil, err
+	}
+	res["_meta"] = encoded
+	return json.Marshal(res)
 }
 
 // addListCapability merges {"list":{}} into agentCapabilities.sessionCapabilities.

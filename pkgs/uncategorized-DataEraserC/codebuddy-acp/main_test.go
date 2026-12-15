@@ -289,6 +289,149 @@ func TestInitializeResponseWithoutCapabilitiesGainsList(t *testing.T) {
 	}
 }
 
+func TestInitializeResponseDeclaresSteering(t *testing.T) {
+	state := newProxyState(io.Discard)
+	state.interceptClient([]byte(`{"jsonrpc":"2.0","id":7,"method":"initialize","params":{}}` + "\n"))
+	patched := state.rewriteServer([]byte(`{"jsonrpc":"2.0","id":7,"result":{"protocolVersion":1,"_meta":{"other":true}}}` + "\n"))
+
+	var response struct {
+		Result struct {
+			Meta map[string]json.RawMessage `json:"_meta"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(patched, &response); err != nil {
+		t.Fatal(err)
+	}
+	var steering struct {
+		Supported bool `json:"supported"`
+	}
+	if err := json.Unmarshal(response.Result.Meta["steering"], &steering); err != nil {
+		t.Fatal(err)
+	}
+	if !steering.Supported {
+		t.Fatal("initialize response does not declare steering support")
+	}
+	if string(response.Result.Meta["other"]) != "true" {
+		t.Fatalf("existing _meta was not preserved: %s", response.Result.Meta["other"])
+	}
+}
+
+func TestSteeringTranslatesToVendorSessionSteer(t *testing.T) {
+	state := newProxyState(io.Discard)
+	request := []byte(`{"jsonrpc":"2.0","id":"steer-1","method":"_session/steering","params":{"sessionId":"s1","prompt":[{"type":"text","text":"focus"}],"_meta":{"steering":{"idleBehavior":"promptRequired"}}}}` + "\n")
+	translated := state.interceptClient(request)
+
+	var vendorRequest struct {
+		JSONRPC string          `json:"jsonrpc"`
+		ID      string          `json:"id"`
+		Method  string          `json:"method"`
+		Params  json.RawMessage `json:"params"`
+	}
+	if err := json.Unmarshal(translated, &vendorRequest); err != nil {
+		t.Fatalf("unmarshal translated request: %v\n%s", err, translated)
+	}
+	if vendorRequest.JSONRPC != "2.0" || vendorRequest.Method != "session/steer" {
+		t.Fatalf("translated request = %s", translated)
+	}
+	if vendorRequest.ID == "" || vendorRequest.ID == "steer-1" {
+		t.Fatalf("vendor request id = %q, want generated id", vendorRequest.ID)
+	}
+	var params struct {
+		SessionID     string              `json:"sessionId"`
+		ContentBlocks []map[string]string `json:"contentBlocks"`
+	}
+	if err := json.Unmarshal(vendorRequest.Params, &params); err != nil {
+		t.Fatal(err)
+	}
+	if params.SessionID != "s1" || len(params.ContentBlocks) != 1 || params.ContentBlocks[0]["type"] != "text" || params.ContentBlocks[0]["text"] != "focus" {
+		t.Fatalf("translated params = %s", vendorRequest.Params)
+	}
+
+	cases := []struct {
+		name    string
+		result  string
+		outcome string
+	}{
+		{name: "injected", result: `{"steered":true,"ownerRequestId":"req-1"}`, outcome: "injected"},
+		{name: "idle race", result: `{"steered":false,"reason":"idle"}`, outcome: "promptRequired"},
+		{name: "rejected content", result: `{"steered":false}`, outcome: "failed"},
+		{name: "stale turn", result: `{"steered":false,"reason":"stale"}`, outcome: "failed"},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			state := newProxyState(io.Discard)
+			translated := state.interceptClient(request)
+			var vendorRequest struct {
+				ID string `json:"id"`
+			}
+			if err := json.Unmarshal(translated, &vendorRequest); err != nil {
+				t.Fatal(err)
+			}
+			vendorResponse := []byte(fmt.Sprintf(`{"jsonrpc":"2.0","id":%q,"result":%s}`+"\n", vendorRequest.ID, tt.result))
+			answer := state.rewriteServer(vendorResponse)
+			var response struct {
+				ID     string `json:"id"`
+				Result struct {
+					Outcome string `json:"outcome"`
+				} `json:"result"`
+			}
+			if err := json.Unmarshal(answer, &response); err != nil {
+				t.Fatalf("unmarshal steering answer: %v\n%s", err, answer)
+			}
+			if response.ID != "steer-1" || response.Result.Outcome != tt.outcome {
+				t.Fatalf("steering answer = %s, want id steer-1 outcome %s", answer, tt.outcome)
+			}
+		})
+	}
+}
+
+func TestSteeringVendorErrorReturnsClientID(t *testing.T) {
+	state := newProxyState(io.Discard)
+	request := []byte(`{"jsonrpc":"2.0","id":9,"method":"_session/steering","params":{"sessionId":"s1","prompt":[{"type":"text","text":"focus"}]}}` + "\n")
+	translated := state.interceptClient(request)
+	var vendorRequest struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(translated, &vendorRequest); err != nil {
+		t.Fatal(err)
+	}
+	vendorResponse := []byte(fmt.Sprintf(`{"jsonrpc":"2.0","id":%q,"error":{"code":-32602,"message":"bad"}}`+"\n", vendorRequest.ID))
+	answer := state.rewriteServer(vendorResponse)
+	var response struct {
+		ID    int `json:"id"`
+		Error struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(answer, &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.ID != 9 || response.Error.Code != -32602 || response.Error.Message != "bad" {
+		t.Fatalf("steering error answer = %s", answer)
+	}
+}
+
+func TestSteeringInvalidParamsIsRejectedLocally(t *testing.T) {
+	var out bytes.Buffer
+	state := newProxyState(&out)
+	if forwarded := state.interceptClient([]byte(`{"jsonrpc":"2.0","id":3,"method":"_session/steering","params":{"sessionId":"s1"}}` + "\n")); forwarded != nil {
+		t.Fatalf("invalid steering request was forwarded to vendor: %s", forwarded)
+	}
+	var response struct {
+		ID    int `json:"id"`
+		Error struct {
+			Code int `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &response); err != nil {
+		t.Fatalf("unmarshal local error: %v\n%s", err, out.Bytes())
+	}
+	if response.ID != 3 || response.Error.Code != -32602 {
+		t.Fatalf("local steering error = %s", out.Bytes())
+	}
+}
+
 func TestNullInitializeResultPassesThrough(t *testing.T) {
 	state := newProxyState(io.Discard)
 	state.interceptClient([]byte(`{"jsonrpc":"2.0","id":1,"method":"initialize"}` + "\n"))
