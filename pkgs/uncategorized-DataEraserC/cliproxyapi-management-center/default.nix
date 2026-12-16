@@ -6,16 +6,16 @@
 }:
 buildNpmPackage (finalAttrs: {
   pname = "cliproxyapi-management-center";
-  version = "1.29.7";
+  version = "1.29.8";
   src = fetchFromGitHub {
     owner = "router-for-me";
     repo = "Cli-Proxy-API-Management-Center";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-xQ+rOOZ9MRJmqMrzrPb/059GVT6dj7GwbhXOZx2nXZo=";
+    hash = "sha256-L9P9oXh/JwwPNv4kPZHINM6y6KuWLdlqpkKzq0I6u5M=";
   };
 
   nodejs = nodejs_24;
-  npmDepsHash = "sha256-vZF+WdqqzQRCxwLyrJc2qHxQ8UVezxTtE76PB7lSVMA=";
+  npmDepsHash = "sha256-/94XXMqd5ZwugbwX8/4cuRZZOBc02tb6IukZcPsrJGI=";
 
   env.VERSION = finalAttrs.version;
 
