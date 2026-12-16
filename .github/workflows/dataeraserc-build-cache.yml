@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       batch_size:
-        description: 'How many packages to build before uploading and cleaning up (default 2)'
+        description: 'How many packages to build before uploading and cleaning up (default 20)'
         required: false
         type: number
       packages:
@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GIT_SSL_NO_VERIFY: 'true'
-      BATCH_SIZE: ${{ inputs.batch_size || 2 }}
+      BATCH_SIZE: ${{ inputs.batch_size || 20 }}
       BUILD_ONLY: ${{ inputs.packages }}
     steps:
       - name: Maximize build space

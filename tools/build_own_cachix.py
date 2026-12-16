@@ -8,7 +8,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SYSTEM = "x86_64-linux"
-DEFAULT_BATCH_SIZE = 2
+DEFAULT_BATCH_SIZE = 20
 
 # The own-package rules (directories + passthru.ownPackage) live in
 # helpers/own-packages.nix, shared with the auto-update selection
