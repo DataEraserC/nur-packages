@@ -72,7 +72,50 @@ jobs:
 
       - name: Build and push own packages
         run: |
+          # Per-package logs land here instead of a scratch dir that is deleted
+          # on exit, so the upload step below can ship them.
+          export BUILD_LOG_DIR="$PWD/build-logs"
           python3 tools/build_own_cachix.py
+
+      - name: Write job summary
+        if: always()
+        run: |
+          if [ -f build-results.json ]; then
+            SUCCESS=$(jq '[.[] | select(.status == "success")] | length' build-results.json)
+            FAILED=$(jq '[.[] | select(.status == "failed")] | length' build-results.json)
+            TOTAL=$((SUCCESS + FAILED))
+            {
+              echo "## Build Results"
+              echo ""
+              echo "| Package | Status | Log |"
+              echo "|---------|--------|-----|"
+              jq -r 'sort_by(.status != "failed") | .[] | .attrPath as $a | "| \($a) | \(.status) | \(if .status == "failed" then "\($a | gsub("[./]"; "__")).log" else "-" end) |"' build-results.json
+              echo ""
+              echo "**Total:** $TOTAL | **Success:** $SUCCESS | **Failed:** $FAILED"
+              if [ "$FAILED" -gt 0 ]; then
+                echo ""
+                echo "Failed package logs are in the **build-logs** artifact."
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload build results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-results
+          path: build-results.json
+          if-no-files-found: ignore
+
+      # Only failures keep a log, so this artifact is one self-contained file
+      # per failed package.
+      - name: Upload per-package build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: build-logs/
+          if-no-files-found: ignore
   check-package-meta:
     runs-on: ubuntu-latest
     env:

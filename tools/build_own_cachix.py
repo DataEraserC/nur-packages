@@ -5,10 +5,15 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SYSTEM = "x86_64-linux"
 DEFAULT_BATCH_SIZE = 20
+RESULTS_FILE = os.environ.get("BUILD_RESULTS_FILE") or os.path.join(
+    ROOT, "build-results.json"
+)
+LOG_DIR = os.environ.get("BUILD_LOG_DIR") or os.path.join(ROOT, "build-logs")
 
 # The own-package rules (directories + passthru.ownPackage) live in
 # helpers/own-packages.nix, shared with the auto-update selection
@@ -80,34 +85,117 @@ def cleanup_results(count):
     subprocess.run(["rm", "-rf"] + result_paths(count), check=False)
 
 
-def push_and_clean(count):
-    subprocess.run(["cachix", "push", "dataeraserc"] + result_paths(count), check=True)
+def log_path_for(name):
+    # One readable file per package, matching the auto-update artifact naming.
+    return os.path.join(LOG_DIR, re.sub(r"[./]", "__", name) + ".log")
+
+
+def write_results(results):
+    parent = os.path.dirname(RESULTS_FILE)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(RESULTS_FILE, "w", encoding="utf-8") as f:
+        json.dump(results, f, indent=2)
+        f.write("\n")
+
+
+def record(results, name, status):
+    results.append({"attrPath": name, "status": status})
+    write_results(results)
+
+
+def run_logged(cmd, log):
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+    )
+    assert proc.stdout is not None
+    output = []
+    for line in proc.stdout:
+        sys.stdout.write(line)
+        sys.stdout.flush()
+        log.write(line)
+        output.append(line)
+    return proc.wait(), "".join(output)
+
+
+def append_full_build_logs(output, log):
+    # The runner config caps `nix build` failure output at log-lines; fetch
+    # the complete builder log for every failed derivation so the uploaded
+    # per-package log is self-contained.
+    for drv in dict.fromkeys(re.findall(r"Cannot build '([^']+\.drv)'", output)):
+        p = subprocess.run(
+            ["nix", "log", drv],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        if p.stdout:
+            log.write(f"\n=== full build log: {drv} ===\n")
+            log.write(p.stdout)
+
+
+def attempt(attrs, log_path):
+    count = len(attrs)
     cleanup_results(count)
-    subprocess.run(["nix", "store", "gc"], check=True)
+    os.makedirs(LOG_DIR, exist_ok=True)
+    with open(log_path, "w", encoding="utf-8") as log:
+        rc, output = run_logged(["nix", "build"] + [f".#{a}" for a in attrs], log)
+        if rc != 0:
+            append_full_build_logs(output, log)
+            log.flush()
+            return False
+        rc, _ = run_logged(["cachix", "push", "dataeraserc"] + result_paths(count), log)
+        cleanup_results(count)
+        if rc != 0:
+            return False
+        rc, _ = run_logged(["nix", "store", "gc"], log)
+        return rc == 0
 
 
-def build_batch(attrs, failed):
+def build_batch(attrs, results):
     if not attrs:
         return
     count = len(attrs)
     print(f"=== batch ({count}): {' '.join(attrs)}")
-    cleanup_results(count)
-    p = subprocess.run(["nix", "build"] + [f".#{a}" for a in attrs])
-    if p.returncode == 0:
-        push_and_clean(count)
+    fd, batch_log = tempfile.mkstemp(prefix="build-batch-", suffix=".log")
+    os.close(fd)
+    if attempt(attrs, batch_log):
+        for a in attrs:
+            try:
+                os.remove(log_path_for(a))
+            except FileNotFoundError:
+                pass
+            record(results, a, "success")
+        try:
+            os.remove(batch_log)
+        except FileNotFoundError:
+            pass
         return
 
     # One or more packages in the batch failed. Retry individually so a single
-    # failure does not drop the successful packages of this batch.
+    # failure does not drop the successful packages of this batch and each
+    # package gets its own log and result.
+    try:
+        os.remove(batch_log)
+    except FileNotFoundError:
+        pass
     cleanup_results(count)
     for a in attrs:
         print(f"=== retrying individually: {a}")
-        p = subprocess.run(["nix", "build", f".#{a}"])
-        if p.returncode != 0:
-            failed.append(a)
+        path = log_path_for(a)
+        if attempt([a], path):
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+            record(results, a, "success")
+        else:
             cleanup_results(1)
-            continue
-        push_and_clean(1)
+            record(results, a, "failed")
 
 
 def apply_build_only(names):
@@ -133,11 +221,14 @@ def main():
     batch_size = int(os.environ.get("BATCH_SIZE", str(DEFAULT_BATCH_SIZE)))
     if batch_size < 1:
         batch_size = DEFAULT_BATCH_SIZE
+    os.makedirs(LOG_DIR, exist_ok=True)
+    results = []
+    write_results(results)
     names = apply_build_only(candidates())
     print(f"found {len(names)} own packages, batch size {batch_size}")
-    failed = []
     for i in range(0, len(names), batch_size):
-        build_batch(names[i : i + batch_size], failed)
+        build_batch(names[i : i + batch_size], results)
+    failed = [r["attrPath"] for r in results if r["status"] == "failed"]
     if failed:
         print(f"failed packages: {failed}", file=sys.stderr)
         sys.exit(1)
