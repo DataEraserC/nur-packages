@@ -11,13 +11,13 @@ let
 in
 flutter.buildFlutterApplication (finalAttrs: {
   pname = "c001apk";
-  version = "1.5.6";
+  version = "1.5.9";
 
   src = fetchFromGitHub {
     owner = "TG-Twilight";
     repo = "c001apk";
     tag = "${finalAttrs.version}-release";
-    hash = "sha256-uo58pBoFs0VJNta2fYOagMAeOC2ykzPodz67t4tTNAE=";
+    hash = "sha256-5ohMciIDZXADiE1HKV1ozrJfye6RBbqjrgAdA2dkmDM=";
   };
 
   sourceRoot = "${finalAttrs.src.name}/apps/flutter";

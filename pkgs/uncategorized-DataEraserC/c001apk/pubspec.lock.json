@@ -1073,6 +1073,15 @@
       "source": "hosted",
       "version": "1.0.0"
     },
+    "mcp_foreground": {
+      "dependency": "direct main",
+      "description": {
+        "path": "plugins/mcp_foreground",
+        "relative": true
+      },
+      "source": "path",
+      "version": "1.0.0"
+    },
     "meta": {
       "dependency": "transitive",
       "description": {

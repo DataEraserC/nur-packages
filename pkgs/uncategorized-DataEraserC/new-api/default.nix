@@ -11,13 +11,13 @@
 }:
 
 let
-  version = "1.0.0-rc.52";
+  version = "1.0.0-rc.53";
 
   src = fetchFromGitHub {
     owner = "QuantumNous";
     repo = "new-api";
     tag = "v${version}";
-    hash = "sha256-EYeZaj4TvzJYU0sHioyLzPgZHzmENv7FP2kyNrxkDRQ=";
+    hash = "sha256-ah6ra1V6ICXlxkxW9m2237hA6oommDAQkNHLkSIrh8g=";
   };
 
   # nixpkgs has no fetcher for bun lockfiles, so node_modules is a
@@ -60,7 +60,7 @@ let
     '';
     dontFixup = true;
     outputHashMode = "recursive";
-    outputHash = "sha256-5BQYf67ivYXYeHSgJEqQSZIeZ5gWjq4H0UqLByx9pAQ=";
+    outputHash = "sha256-V5X4XT13hVrQlZuBPjkLHYO9IV3A8neLEU1lAbrc7zo=";
   };
 
   web = stdenv.mkDerivation {
@@ -93,7 +93,7 @@ buildGo127Module {
   pname = "new-api";
   inherit version src;
 
-  vendorHash = "sha256-mTzgikr2YPFYjwCAythnP90tb+JfLxT8yBPfOQrJEmc=";
+  vendorHash = "sha256-ZI/tSVM6xKPrfhvEoJ1rIAYRrl3XYJi85l5GpL/74Yo=";
 
   # The vendor derivation must not depend on the frontend build.
   overrideModAttrs = _: {

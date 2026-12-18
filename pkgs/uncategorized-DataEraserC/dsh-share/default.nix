@@ -13,13 +13,13 @@ if inputs == null then
 else
   dshPkgs.dsh.buildDshBundle.fromPnpmWorkspace (finalAttrs: {
     pname = "dsh-share";
-    version = "0.6.3";
+    version = "0.6.4";
 
     src = fetchFromGitHub {
       owner = "hellodigua";
       repo = "dsh-share";
       tag = "v${finalAttrs.version}";
-      hash = "sha256-3MTtZXncD7hDMJByBZNXJYVgNACl2bwvlk6O5hclqIM=";
+      hash = "sha256-crimF2rRpAJz8WMNBT/TjWsELS/rt2q6UJa5iuF4Nhg=";
     };
 
     deployPackage = "dsh-share";
