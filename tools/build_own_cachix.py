@@ -9,7 +9,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SYSTEM = "x86_64-linux"
-DEFAULT_BATCH_SIZE = 20
+DEFAULT_BATCH_SIZE = 2
 RESULTS_FILE = os.environ.get("BUILD_RESULTS_FILE") or os.path.join(
     ROOT, "build-results.json"
 )
