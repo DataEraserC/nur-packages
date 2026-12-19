@@ -14,13 +14,13 @@ if inputs == null then
 else
   dshPkgs.dsh.buildDshBundle.fromPnpmWorkspace (finalAttrs: {
     pname = "dsh-turn-rewind";
-    version = "0.3.16-unstable-2026-12-15";
+    version = "0.3.17-unstable-2026-12-19";
 
     src = fetchFromGitHub {
       owner = "Anionex";
       repo = "dsh-turn-rewind";
-      rev = "d53da9e5190ccd7759776aca25b53f63ac8dd312";
-      hash = "sha256-pcu56VvKy0zi/iUQB0xRys8woz37Miboce/JCsRnICo=";
+      rev = "9e8f39a382ac3fb22b1324643e65fb802dfe32b2";
+      hash = "sha256-W22pNCUp/6B80UUu751Mxs0X4kByicTnFvb5GLsY4Uo=";
     };
 
     deployPackage = "@anionex/dsh-turn-rewind";

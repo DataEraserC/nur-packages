@@ -16,13 +16,13 @@
   webmuxSource ? fetchFromGitHub {
     owner = "mzdluo123";
     repo = "webmux";
-    rev = "5bfb369d17442425805dedfa61ed43e470586007";
-    hash = "sha256-6YZ1yQmZtZen91B5UtFWpqp3d/EnqvzUW5wIYjeeihM=";
+    rev = "b3ee5973e0b3346586cc5115acccacbcfdd00c70";
+    hash = "sha256-6IDbMPeR3EqypXqQPBAO0Hy2p0oXxEcfpuC/lt0MV60=";
   },
 }:
 
 let
-  version = "0.23.0-unstable-2026-12-18";
+  version = "0.23.0-unstable-2026-12-19";
   # `src` must stay the fetchFromGitHub FOD so nix-update/unstableGitUpdater can
   # read its outputHash and bump rev/hash on auto-update. The stale
   # `vitest: "catalog:"` specifier in web/pnpm-lock.yaml (importer "." pins the

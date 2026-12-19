@@ -1,6 +1,6 @@
 {
   "name": "dsh-cua-driver",
-  "version": "0.76.8",
+  "version": "0.77.0",
   "private": true,
   "description": "Computer use for DeepSeek Harness through an installed cua-driver MCP executable",
   "type": "module",
