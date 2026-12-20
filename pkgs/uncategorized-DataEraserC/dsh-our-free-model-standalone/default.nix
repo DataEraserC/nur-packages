@@ -99,48 +99,62 @@ stdenv.mkDerivation (finalAttrs: {
   ];
 
   postPatch = ''
-    # 2.7.2's legacy-upgrade suite replays the historical updaters from tags
-    # v1.3.1/v2.5.9 via `git show <tag>:<path>` and `git archive <tag>`, so it
-    # needs the upstream object database. A fetched source tree has none
-    # (`git init -q` below only makes it empty, and fetchGit also stores a
-    # .git-less tree), hence the misleading "path exists on disk, but not in
-    # <rev>" failure; the remaining 99 suites still run.
-    substituteInPlace scripts/test-all.mjs \
-      --replace-fail "  ['legacy-upgrade', 'legacy-upgrade-test.mjs', mode === 'contributor' ? [] : ['--production']]," ""
-    substituteInPlace scripts/test-all.mjs \
-      --replace-fail "  ['transition-upgrade', 'transition-upgrade-test.mjs', [], 120_000]," ""
-    substituteInPlace packages/local-hub/shared/system-archive.mjs \
-      --replace-fail ": '/usr/bin'" ": '${systemTarBin}/bin'"
-    substituteInPlace src/plugin-platform/helpers/process.mjs \
-      --replace-fail "/usr/bin/tar" "${systemTar}"
-    substituteInPlace packages/local-hub/shared/tests/platform.test.mjs \
-      --replace-fail "/usr/bin/tar" "${systemTar}"
-    substituteInPlace packages/local-hub/agents/tests/run.mjs \
-      --replace-fail "fileURLToPath(new URL('../../../../../../.ofm-task-data/local-hub/cache/b5/', import.meta.url))" "path.join(process.env.TMPDIR, 'ofm-task-data/local-hub/cache/b5')"
-    substituteInPlace packages/local-hub/agents/tests/sandbox.mjs \
-      --replace-fail "fileURLToPath(new URL('../../../../../../.ofm-task-data/local-hub/sandbox-home/b5/', import.meta.url))" "path.join(process.env.TMPDIR, 'ofm-task-data/local-hub/sandbox-home/b5')"
-    substituteInPlace packages/local-hub/agents/tests/run.mjs \
-      --replace-fail "TEMP: cache, TMP: cache, XDG_CONFIG_HOME:" "TEMP: cache, TMP: cache, TMPDIR: cache, XDG_CONFIG_HOME:"
+        # 2.7.2's legacy-upgrade suite replays the historical updaters from tags
+        # v1.3.1/v2.5.9 via `git show <tag>:<path>` and `git archive <tag>`, so it
+        # needs the upstream object database. A fetched source tree has none
+        # (`git init -q` below only makes it empty, and fetchGit also stores a
+        # .git-less tree), hence the misleading "path exists on disk, but not in
+        # <rev>" failure; the remaining 99 suites still run.
+        substituteInPlace scripts/test-all.mjs \
+          --replace-fail "  ['legacy-upgrade', 'legacy-upgrade-test.mjs', mode === 'contributor' ? [] : ['--production']]," ""
+        substituteInPlace scripts/test-all.mjs \
+          --replace-fail "  ['transition-upgrade', 'transition-upgrade-test.mjs', [], 120_000]," ""
+        substituteInPlace packages/local-hub/shared/system-archive.mjs \
+          --replace-fail ": '/usr/bin'" ": '${systemTarBin}/bin'"
+        substituteInPlace src/plugin-platform/helpers/process.mjs \
+          --replace-fail "/usr/bin/tar" "${systemTar}"
+        substituteInPlace packages/local-hub/shared/tests/platform.test.mjs \
+          --replace-fail "/usr/bin/tar" "${systemTar}"
+        substituteInPlace packages/local-hub/agents/tests/run.mjs \
+          --replace-fail "fileURLToPath(new URL('../../../../../../.ofm-task-data/local-hub/cache/b5/', import.meta.url))" "path.join(process.env.TMPDIR, 'ofm-task-data/local-hub/cache/b5')"
+        substituteInPlace packages/local-hub/agents/tests/sandbox.mjs \
+          --replace-fail "fileURLToPath(new URL('../../../../../../.ofm-task-data/local-hub/sandbox-home/b5/', import.meta.url))" "path.join(process.env.TMPDIR, 'ofm-task-data/local-hub/sandbox-home/b5')"
+        substituteInPlace packages/local-hub/agents/tests/run.mjs \
+          --replace-fail "TEMP: cache, TMP: cache, XDG_CONFIG_HOME:" "TEMP: cache, TMP: cache, TMPDIR: cache, XDG_CONFIG_HOME:"
 
-    # 3.1.0's aggregate source is CRLF while its signed manifest hashes LF.
-    sed -i 's/\r$//' src/aggregate.js
+        # 3.1.0's aggregate source is CRLF while its signed manifest hashes LF.
+        sed -i 's/\r$//' src/aggregate.js
 
-    substituteInPlace scripts/standalone-login-terminal-test.mjs \
-      --replace-fail "/usr/bin/printf '%s" "printf '%s"
+        substituteInPlace scripts/standalone-login-terminal-test.mjs \
+          --replace-fail "/usr/bin/printf '%s" "printf '%s"
 
-    # engine-payload-test compares applyTokenSavers results directly, but
-    # that function is async: the assertion sees two Promise objects and
-    # deepStrictEqual rejects them as "same structure but not
-    # reference-equal". Await both, keyed on the call itself so the fix
-    # disappears if upstream corrects it.
-    if grep -qF "assert.deepEqual(bundled.applyTokenSavers(structuredClone(payload), wire, config), source.applyTokenSavers(structuredClone(payload), wire, config))" scripts/engine-payload-test.mjs; then
-      substituteInPlace scripts/engine-payload-test.mjs \
-        --replace-fail "  await check('已生成省 Token 代码与源码对各协议保持相同行为', () => {" \
-                       "  await check('已生成省 Token 代码与源码对各协议保持相同行为', async () => {"
-      substituteInPlace scripts/engine-payload-test.mjs \
-        --replace-fail "assert.deepEqual(bundled.applyTokenSavers(structuredClone(payload), wire, config), source.applyTokenSavers(structuredClone(payload), wire, config))" \
-                       "assert.deepEqual(await bundled.applyTokenSavers(structuredClone(payload), wire, config), await source.applyTokenSavers(structuredClone(payload), wire, config))"
-    fi
+        # 3.1.5's native-trae-bundle suite compares the raw gzip archive bytes
+        # against the committed bundle. Nixpkgs Node links zlib 1.3.2, which emits
+        # different compressed bytes than upstream's Node (zlib 1.3.2.1-motley)
+        # for identical JSON; comparing decompressed bytes checks the same content.
+        if grep -qF "assert.deepEqual(fs.readFileSync(archiveFile), fs.readFileSync(path.join(bundleRoot, path.basename(archiveFile))))" src/plugin-platform/tests/production-trae-bundle.test.mjs; then
+          substituteInPlace src/plugin-platform/tests/production-trae-bundle.test.mjs \
+            --replace-fail "import fs from 'node:fs'" "import fs from 'node:fs'
+    import zlib from 'node:zlib'"
+          substituteInPlace src/plugin-platform/tests/production-trae-bundle.test.mjs \
+            --replace-fail "assert.deepEqual(fs.readFileSync(archiveFile), fs.readFileSync(path.join(bundleRoot, path.basename(archiveFile))))" \
+                           "assert.ok(zlib.gunzipSync(fs.readFileSync(archiveFile)).equals(zlib.gunzipSync(fs.readFileSync(path.join(bundleRoot, path.basename(archiveFile))))))"
+        fi
+
+
+        # engine-payload-test compares applyTokenSavers results directly, but
+        # that function is async: the assertion sees two Promise objects and
+        # deepStrictEqual rejects them as "same structure but not
+        # reference-equal". Await both, keyed on the call itself so the fix
+        # disappears if upstream corrects it.
+        if grep -qF "assert.deepEqual(bundled.applyTokenSavers(structuredClone(payload), wire, config), source.applyTokenSavers(structuredClone(payload), wire, config))" scripts/engine-payload-test.mjs; then
+          substituteInPlace scripts/engine-payload-test.mjs \
+            --replace-fail "  await check('已生成省 Token 代码与源码对各协议保持相同行为', () => {" \
+                           "  await check('已生成省 Token 代码与源码对各协议保持相同行为', async () => {"
+          substituteInPlace scripts/engine-payload-test.mjs \
+            --replace-fail "assert.deepEqual(bundled.applyTokenSavers(structuredClone(payload), wire, config), source.applyTokenSavers(structuredClone(payload), wire, config))" \
+                           "assert.deepEqual(await bundled.applyTokenSavers(structuredClone(payload), wire, config), await source.applyTokenSavers(structuredClone(payload), wire, config))"
+        fi
   '';
 
   doCheck = true;
