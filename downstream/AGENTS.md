@@ -63,6 +63,7 @@
 
 ## updateScript 包更新机制（nixpkgs 风格）
 
+- **每个 `update.sh` 必须以可执行位（git mode `100755`）提交**：auto-update runner 直接执行 `pkgs/.../<pkg>/update.sh`，模式是 `100644` 时日志只有 `Permission denied`，脚本内容本身完全正确（实例：`codeg-server-nightly` 首次加入时漏 `chmod +x`）。
 - **update.sh 里不要用键名带连字符的关联数组——treefmt 的 shell 格式化会静默改语义**：`declare -A URL=([x86_64-linux]=…)` 提交时会被 treefmt（shfmt）整体重排，且把下标改写成 `[x86_64 - linux]`（插了空格），键变成算术表达式，所有 `${URL[$system]}` 查找静默变空——shellcheck 与 `bash -n` 全绿、Hydra/构建不经过 update.sh，只有真实跑一次更新才会炸。多架构包按 qoderclicn/mobileclaw 的写法用 case 分发 + 并行索引数组（下标无连字符，treefmt 安全）（实例：qwenwork 2026-11-28，首个版本就被 pre-commit 的 treefmt 改坏，靠提交钩子 fail-on-change 拦下）
 - **多平台哈希的整文件改写必须用 sed 地址范围锚定单行，不要全局替换哈希值**：`s|旧哈希|新哈希|` 全局替换在两个平台的旧哈希字符串相同时（占位假哈希、或历史巧合）会把 arm64 的 hash 行也换成 x64 的新哈希，第二轮对 arm64 的替换因旧值已消失而空转——产出「arm64 哈希 = x64 哈希」的错误文件且脚本照常退出 0。用 `sed -i "/<URL 字面量锚定>/,+1s|旧|新|"` 把替换限制在锚定 URL 行及其下一行（hash 行紧跟 url 行的排版），假哈希回环测试（把仓库内版本/哈希改成假值再跑脚本、`diff` 验证逐字节还原）能稳定抓出这类错（实例：codearts-agent 的 update.sh）
 - **更新脚本只在版本变化时写哈希 = 既有哈希永远不被校验**：上游内容漂移（如旧 tag 上新增 `.gitmodules`、re-tag）或脚本自身写错哈希都不会被更新流程发现，只有等 Hydra 构建失败才暴露。写哈希的脚本必须在写入后（或每次运行时对易错条目）做一次真实构建验证，把哈希错误挡在提交之前，而不是依赖 CI 构建兜底（下游修订：上游原文此处为「只有等构建失败才暴露」）
