@@ -18,13 +18,13 @@
 # spawns it as `... --profile lobsterai --host 127.0.0.1 --port 0` with
 # DSH_HOME=<userData>/dsh-profile, so it never touches a system dsh install.
 let
-  dshVersion = "0.2.2-rc.5";
+  dshVersion = "0.3.0-rc.3";
   pnpmVersion = "11.28.5";
   dshPackage = "@deepseek-ai/dsh";
 
   dshSrc = fetchurl {
     url = "https://registry.npmjs.org/${dshPackage}/-/dsh-${dshVersion}.tgz";
-    hash = "sha256-Z9paPEWPRs0njg7satDjpE6Z/RMIfG8RobNiJokApSw=";
+    hash = "sha256-GitSXViSoaXHZVjRXRzFmbLa48T+UmbicXLD0V3ce40=";
   };
 
   pnpmSrc = fetchurl {
@@ -47,7 +47,7 @@ let
     src = dshSrc;
     sourceRoot = "package";
     postPatch = pkgOverlay;
-    hash = "sha256-daoA5aGEWekWvH9Tjj/C92K54RMqDuL5x3SprmtPkeA=";
+    hash = "sha256-FrrzFdyAwuC4RmjCmdx0bFTjF5ChEdX2fVOXK4sUpeA=";
   };
 
   patchDir = "${lobsteraiSrc}/scripts/dsh-patches/${dshVersion}";

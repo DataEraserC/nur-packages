@@ -10,13 +10,13 @@
 }:
 
 let
-  version = "2026.12.11";
+  version = "2026.12.17";
 
   src = fetchFromGitHub {
     owner = "netease-youdao";
     repo = "LobsterAI";
     tag = version;
-    hash = "sha256-0NDjvdGxT3udvBPQjRJ8vYnkDRd/XZACReAIfgKbRlY=";
+    hash = "sha256-6aNM3X//j3/XYguR1dpfHCpXFmkKzXPG7/yKWKaZCl4=";
   };
 
   # Since 2026.11.27 LobsterAI ships the dsh (DeepSeek Harness) engine instead of
@@ -49,6 +49,7 @@ let
       inherit pname version src;
       __structuredAttrs = true;
       strictDeps = true;
+      env.npm_config_engine_strict = "false";
       npmDeps = skillDeps;
       npmRoot = skillDir;
 
@@ -102,7 +103,7 @@ let
   appDeps = fetchNpmDeps {
     name = "lobsterai-${version}-npm-deps";
     inherit src;
-    hash = "sha256-Uw8wKkhYFPlOtuhO4B39R1qvNvtDOocg9WOC0fNGP58=";
+    hash = "sha256-NDmNPB7Q1d1pw0sJH7aa6CaO2NCkV6eDxF+sS40VvTA=";
     postPatch = ''
       cp ${./package-lock.json} package-lock.json
     '';
@@ -117,6 +118,7 @@ stdenv.mkDerivation (finalAttrs: {
 
   npmDeps = appDeps;
   env.makeCacheWritable = true;
+  env.npm_config_engine_strict = "false";
 
   # npmConfigHook runs `npm rebuild` after the offline install. Everything this
   # tree ships comes from the installPhase `npm ci --ignore-scripts` below, so

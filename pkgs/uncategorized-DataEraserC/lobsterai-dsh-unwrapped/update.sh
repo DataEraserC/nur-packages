@@ -3,6 +3,13 @@
 # shellcheck shell=bash
 set -euo pipefail
 
+# Upstream .npmrc sets engine-strict=true and package.json requires node >=24.22.3,
+# while nixpkgs nodejs_24 is 24.22.2; override the engine gate for lockfile work.
+export npm_config_engine_strict=false
+# Keep generated lockfiles on the registry already used by the committed files,
+# independent of the operator's ~/.npmrc mirror.
+export npm_config_registry=https://registry.npmjs.org
+
 # LobsterAI publishes source only (no tag carries a package-lock.json), so the
 # lockfiles in this directory are generated here and tied to the version. Since
 # 2026.11.27 the app embeds the dsh (DeepSeek Harness) runtime instead of
