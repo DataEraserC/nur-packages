@@ -10,15 +10,15 @@ FILE="$(dirname "$(readlink -f "$0")")/SakuraFrp.nix"
 # turning the weekly run red; an index that answers but no longer parses is a
 # real upstream change and must fail.
 INDEX=$(curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors --connect-timeout 20 --max-time 120 \
-  'https://nya.globalslb.net/natfrp/client/launcher-unix/' 2>/dev/null) || INDEX=""
+	'https://nya.globalslb.net/natfrp/client/launcher-unix/' 2>/dev/null) || INDEX=""
 if [ -z "$INDEX" ]; then
-  echo "SakuraFrp: warning: upstream index unreachable, skipping this run" >&2
-  exit 0
+	echo "SakuraFrp: warning: upstream index unreachable, skipping this run" >&2
+	exit 0
 fi
 NEW_VERSION=$(printf '%s\n' "$INDEX" | grep -oP '[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -n1)
 [ -n "$NEW_VERSION" ] || {
-  echo "Failed to detect new version" >&2
-  exit 1
+	echo "Failed to detect new version" >&2
+	exit 1
 }
 export NEW_VERSION
 set +e
@@ -104,16 +104,19 @@ def repl(m):
 
 
 text, n = block_re.subn(repl, text)
-open(path, "w").write(text)
+tmp = f"{path}.tmp"
+with open(tmp, "w") as handle:
+    handle.write(text)
+os.replace(tmp, path)
 print(f"SakuraFrp updated to {new} ({n} hashes)")
 PYEOF
 rc=$?
 set -e
 if [ "$rc" -eq 3 ]; then
-  echo "SakuraFrp: skipped (upstream unreachable, no local changes to verify)"
-  exit 0
+	echo "SakuraFrp: skipped (upstream unreachable, no local changes to verify)"
+	exit 0
 elif [ "$rc" -ne 0 ]; then
-  exit "$rc"
+	exit "$rc"
 fi
 
 # Real build verification so hash/version mistakes fail here, not in CI
