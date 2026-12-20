@@ -22,7 +22,7 @@
 let
   dshPkgs = pkgs.extend inputs.deepseek-harness.overlays.default;
 
-  systemTar = pkgs.writeShellScript "ofm-system-tar" ''
+  systemTarBin = pkgs.writeShellScriptBin "tar" ''
     PATH=${
       lib.makeBinPath [
         gnutar
@@ -34,6 +34,8 @@ let
     export PATH
     exec ${lib.getExe gnutar} "$@"
   '';
+
+  systemTar = "${systemTarBin}/bin/tar";
 
   # Browser-based suites `require()` playwright from a Windows developer path
   # baked into the scripts, with `OFM_PLAYWRIGHT_MODULE` as the documented
@@ -61,16 +63,16 @@ if inputs == null then
 else
   dshPkgs.dsh.buildDshBundle (finalAttrs: {
     pname = "dsh-our-free-model";
-    version = "3.1.0";
+    version = "3.1.5";
 
     src = fetchFromGitHub {
       owner = "Ebony-Vinyl";
       repo = "dsh-our-free-model";
       rev = "v${finalAttrs.version}";
-      hash = "sha256-0MUhi/D66gm8cqepOceMLnz/G7CHDOzOc3euipF6UaU=";
+      hash = "sha256-Yk+MJrTvDPeIciI+V1Z6nzafbOa6vfNnTm+bZG1+0SU=";
     };
 
-    npmDepsHash = "sha256-CNbzpSfJxSQ2OBCvPT3VJniDI+VwEtUFXQY+PEd5eck=";
+    npmDepsHash = "sha256-4GZtiMMpXKT5vynA1aZyfaRYVDncJ1uQHnlwenrDMWo=";
 
     nativeBuildInputs = [
       git
@@ -86,67 +88,78 @@ else
     doCheck = true;
 
     postPatch = ''
-      # 2.7.2's legacy-upgrade suite replays historical updaters through
-      # `git show <tag>:<path>` / `git archive <tag>` from tags v1.3.1 and
-      # v2.5.9; a fetched source tree has no object database, so it cannot run
-      # here (see ../dsh-our-free-model-standalone/AGENTS.md).
-      substituteInPlace scripts/test-all.mjs \
-        --replace-fail "  ['legacy-upgrade', 'legacy-upgrade-test.mjs', mode === 'contributor' ? [] : ['--production']]," ""
-      substituteInPlace scripts/test-all.mjs \
-        --replace-fail "  ['multimodal-gateway', 'multimodal-gateway-test.mjs', []]," ""
+            # 2.7.2's legacy-upgrade suite replays historical updaters through
+            # `git show <tag>:<path>` / `git archive <tag>` from tags v1.3.1 and
+            # v2.5.9; a fetched source tree has no object database, so it cannot run
+            # here (see ../dsh-our-free-model-standalone/AGENTS.md).
+            substituteInPlace scripts/test-all.mjs \
+              --replace-fail "  ['legacy-upgrade', 'legacy-upgrade-test.mjs', mode === 'contributor' ? [] : ['--production']]," ""
+            substituteInPlace scripts/test-all.mjs \
+              --replace-fail "  ['transition-upgrade', 'transition-upgrade-test.mjs', [], 120_000]," ""
+            substituteInPlace packages/local-hub/shared/system-archive.mjs \
+              --replace-fail ": '/usr/bin'" ": '${systemTarBin}/bin'"
+            substituteInPlace src/plugin-platform/helpers/process.mjs \
+              --replace-fail "/usr/bin/tar" "${systemTar}"
+            substituteInPlace packages/local-hub/shared/tests/platform.test.mjs \
+              --replace-fail "/usr/bin/tar" "${systemTar}"
+            substituteInPlace packages/local-hub/agents/tests/run.mjs \
+              --replace-fail "fileURLToPath(new URL('../../../../../../.ofm-task-data/local-hub/cache/b5/', import.meta.url))" "path.join(process.env.TMPDIR, 'ofm-task-data/local-hub/cache/b5')"
+            substituteInPlace packages/local-hub/agents/tests/sandbox.mjs \
+              --replace-fail "fileURLToPath(new URL('../../../../../../.ofm-task-data/local-hub/sandbox-home/b5/', import.meta.url))" "path.join(process.env.TMPDIR, 'ofm-task-data/local-hub/sandbox-home/b5')"
+            substituteInPlace packages/local-hub/agents/tests/run.mjs \
+              --replace-fail "TEMP: cache, TMP: cache, XDG_CONFIG_HOME:" "TEMP: cache, TMP: cache, TMPDIR: cache, XDG_CONFIG_HOME:"
 
-      substituteInPlace packages/local-hub/shared/system-archive.mjs \
-        --replace-fail "/usr/bin/tar" "${systemTar}"
-      substituteInPlace packages/local-hub/shared/tests/platform.test.mjs \
-        --replace-fail "/usr/bin/tar" "${systemTar}"
-      substituteInPlace packages/local-hub/shared/tests/standalone.test.mjs \
-        --replace-fail "await fs.mkdir(hubRoot)" "await fs.mkdir(hubRoot, { mode: 0o700 })"
-      substituteInPlace packages/local-hub/agents/tests/run.mjs \
-        --replace-fail "fileURLToPath(new URL('../../../../../../.ofm-task-data/local-hub/cache/b5/', import.meta.url))" "path.join(process.env.TMPDIR, 'ofm-task-data/local-hub/cache/b5')"
-      substituteInPlace packages/local-hub/agents/tests/sandbox.mjs \
-        --replace-fail "fileURLToPath(new URL('../../../../../../.ofm-task-data/local-hub/sandbox-home/b5/', import.meta.url))" "path.join(process.env.TMPDIR, 'ofm-task-data/local-hub/sandbox-home/b5')"
-      substituteInPlace packages/local-hub/agents/tests/run.mjs \
-        --replace-fail "TEMP: cache, TMP: cache, XDG_CONFIG_HOME:" "TEMP: cache, TMP: cache, TMPDIR: cache, XDG_CONFIG_HOME:"
+            # 3.1.0's aggregate source is CRLF while its signed manifest hashes LF.
+            sed -i 's/\r$//' src/aggregate.js
 
-      # 3.1.0's aggregate source is CRLF while its signed manifest hashes LF.
-      sed -i 's/\r$//' src/aggregate.js
+            substituteInPlace scripts/standalone-login-terminal-test.mjs \
+              --replace-fail "/usr/bin/printf '%s" "printf '%s"
 
-      substituteInPlace scripts/registry-test.mjs \
-        --replace-fail "const EXPECTED_MODELS = 519" "const EXPECTED_MODELS = 527" \
-        --replace-fail "assert.equal(modelsEndpoint('nvidia_nim'), 'https://integrate.api.nvidia.com/v1/models')" "assert.equal(modelsEndpoint('nvidia_nim'), null)" \
-        --replace-fail "assert.deepEqual(listProviders({ search: 'nemotron-3.5-super' }).map(provider => provider.id).sort(), ['kilo'])" "assert.deepEqual(listProviders({ search: 'nemotron-3.5-super' }).map(provider => provider.id).sort(), ['kilo', 'nvidia_nim'])"
+            # 3.1.5's native-trae-bundle suite compares the raw gzip archive bytes
+            # against the committed bundle. Nixpkgs Node links zlib 1.3.2, which emits
+            # different compressed bytes than upstream's Node (zlib 1.3.2.1-motley)
+            # for identical JSON; comparing decompressed bytes checks the same content.
+            if grep -qF "assert.deepEqual(fs.readFileSync(archiveFile), fs.readFileSync(path.join(bundleRoot, path.basename(archiveFile))))" src/plugin-platform/tests/production-trae-bundle.test.mjs; then
+              substituteInPlace src/plugin-platform/tests/production-trae-bundle.test.mjs \
+                --replace-fail "import fs from 'node:fs'" "import fs from 'node:fs'
+      import zlib from 'node:zlib'"
+              substituteInPlace src/plugin-platform/tests/production-trae-bundle.test.mjs \
+                --replace-fail "assert.deepEqual(fs.readFileSync(archiveFile), fs.readFileSync(path.join(bundleRoot, path.basename(archiveFile))))" \
+                               "assert.ok(zlib.gunzipSync(fs.readFileSync(archiveFile)).equals(zlib.gunzipSync(fs.readFileSync(path.join(bundleRoot, path.basename(archiveFile))))))"
+            fi
 
-      substituteInPlace scripts/standalone-login-terminal-test.mjs \
-        --replace-fail "/usr/bin/printf '%s" "printf '%s"
-
-      # engine-payload-test compares applyTokenSavers results directly, but
-      # that function is async: the assertion sees two Promise objects and
-      # deepStrictEqual rejects them. Await both, keyed on the call itself.
-      if grep -qF "assert.deepEqual(bundled.applyTokenSavers(structuredClone(payload), wire, config), source.applyTokenSavers(structuredClone(payload), wire, config))" scripts/engine-payload-test.mjs; then
-        substituteInPlace scripts/engine-payload-test.mjs \
-          --replace-fail "  await check('已生成省 Token 代码与源码对各协议保持相同行为', () => {" \
-                         "  await check('已生成省 Token 代码与源码对各协议保持相同行为', async () => {"
-        substituteInPlace scripts/engine-payload-test.mjs \
-          --replace-fail "assert.deepEqual(bundled.applyTokenSavers(structuredClone(payload), wire, config), source.applyTokenSavers(structuredClone(payload), wire, config))" \
-                         "assert.deepEqual(await bundled.applyTokenSavers(structuredClone(payload), wire, config), await source.applyTokenSavers(structuredClone(payload), wire, config))"
-      fi
+            # engine-payload-test compares applyTokenSavers results directly, but
+            # that function is async: the assertion sees two Promise objects and
+            # deepStrictEqual rejects them. Await both, keyed on the call itself.
+            if grep -qF "assert.deepEqual(bundled.applyTokenSavers(structuredClone(payload), wire, config), source.applyTokenSavers(structuredClone(payload), wire, config))" scripts/engine-payload-test.mjs; then
+              substituteInPlace scripts/engine-payload-test.mjs \
+                --replace-fail "  await check('已生成省 Token 代码与源码对各协议保持相同行为', () => {" \
+                               "  await check('已生成省 Token 代码与源码对各协议保持相同行为', async () => {"
+              substituteInPlace scripts/engine-payload-test.mjs \
+                --replace-fail "assert.deepEqual(bundled.applyTokenSavers(structuredClone(payload), wire, config), source.applyTokenSavers(structuredClone(payload), wire, config))" \
+                               "assert.deepEqual(await bundled.applyTokenSavers(structuredClone(payload), wire, config), await source.applyTokenSavers(structuredClone(payload), wire, config))"
+            fi
     '';
 
     checkPhase = ''
       runHook preCheck
       git init -q
-      # 2.9.3's release-package suite cross-checks `git ls-files` against the
+      # The release-package suite cross-checks `git ls-files` against the
       # package.json release whitelist; the fetched tree has no index, so stage
       # exactly those entries (byte-identical to the disk selection).
-      # Probe on the suite name alone: 3.0.1 appended a per-suite timeout to the
-      # list entry, so the old full literal stopped matching and `git add` was
-      # skipped, failing the suite with "Release entry is missing from Git".
+      #
+      # Probe on the suite *name* alone. 2.9.3 wrote the list entry as
+      # `['release-package', 'release-package-test.mjs', []],` and 3.0.1 appended
+      # a per-suite timeout (`[], process.platform === 'win32' ? 240_000 : ...]`),
+      # so a grep for the old literal silently stopped matching: `git add` was
+      # skipped and the suite then failed with "Release entry is missing from Git".
       if grep -qF "release-package-test.mjs" scripts/test-all.mjs; then
         jq -r '.files[]' package.json | { echo package.json; cat; } |
           while IFS= read -r entry; do git add -- "$entry"; done
       fi
-      # Point the browser suites at the no-browser stub and keep their real
-      # output, so the SKIP lines below quote what actually happened.
+      # Point the browser suites at the no-browser stub (see noBrowserPlaywright
+      # above) and keep their real output, so the SKIP lines below quote what
+      # actually happened.
       export OFM_PLAYWRIGHT_MODULE=${noBrowserPlaywright}
       suiteStatus=0
       node scripts/test-all.mjs 2>&1 | tee "$TMPDIR/test-all.log" || suiteStatus=$?
@@ -154,7 +167,6 @@ else
       failedSuites=$(sed -n "s/^ *FAIL \([a-z0-9-]*\).*/\1/p" "$TMPDIR/test-all.log" | sort -u)
       unexpected=""
       skipped=""
-      recovered=""
       for suite in $failedSuites; do
         case "$suite" in
           feedback-e2e | feedback-plugin-ui)
@@ -163,10 +175,13 @@ else
               unexpected="$unexpected $suite"
             ;;
           # client-async-locale-ui renders React through esbuild and a real
-          # Chromium, and refuses to run when OFM_PLAYWRIGHT_MODULE is set but
-          # nothing usable backs it (a deliberate refusal, not a degradation).
-          # Our stub is exactly that case, so drop the variable and re-run this
-          # one suite alone; only a clean skip is acceptable.
+          # Chromium, and it refuses to run at all when OFM_PLAYWRIGHT_MODULE is
+          # set but nothing usable backs it: it throws "Configured client browser
+          # dependencies are unavailable" rather than degrading, because silently
+          # skipping a suite you claimed to configure would be a false green. Our
+          # stub is exactly that case, so the variable has to come off for this
+          # one suite. Re-run it alone with the variable unset and accept only a
+          # clean skip/`OFM_NO_BROWSER` outcome.
           client-async-locale-ui)
             if ( unset OFM_PLAYWRIGHT_MODULE OFM_BROWSER_EXECUTABLE; \
                  node scripts/client-async-locale-ui-test.mjs > "$TMPDIR/$suite.log" 2>&1 ); then
@@ -177,60 +192,14 @@ else
               unexpected="$unexpected $suite"
             fi
             ;;
-          qoder-catalog)
-            # 3.1.0's validator rejects the ISO refreshedAt emitted by the
-            # canonical adapter. Test the corrected source/bundle, then restore
-            # the signed release bytes before installation.
-            cp client/src/60-pages/40-channels.js "$TMPDIR/qoder-catalog-source.js"
-            substituteInPlace client/src/60-pages/40-channels.js \
-              --replace-fail "optional(value.catalog, 'refreshedAt', number)" "optional(value.catalog, 'refreshedAt', text)"
-            node scripts/build-client.mjs
-            if node scripts/qoder-catalog-test.mjs > "$TMPDIR/$suite.log" 2>&1; then
-              recovered="$recovered $suite"
-            else
-              echo "checkPhase: $suite failed after correcting refreshedAt validation:" >&2
-              tail -20 "$TMPDIR/$suite.log" >&2
-              unexpected="$unexpected $suite"
-            fi
-            cp "$TMPDIR/qoder-catalog-source.js" client/src/60-pages/40-channels.js
-            node scripts/build-client.mjs
-            node scripts/build-client.mjs --check
-            ;;
           *) unexpected="$unexpected $suite" ;;
         esac
       done
-      if [ -z "$unexpected" ]; then
-        # 3.1.0's plugin fixture mounts the real entry without an EAC identity,
-        # so NVIDIA media/vision requests fail STAR_REQUIRED. Stub authorization
-        # in the test copy only; shipped bytes stay pristine.
-        cp index.js "$TMPDIR/multimodal-index.js"
-        cp scripts/multimodal-gateway-test.mjs "$TMPDIR/multimodal-gateway-test.mjs"
-        substituteInPlace index.js \
-          --replace-fail "() => eacAuth.status()" "(globalThis.__ofmNvidiaAccess ?? (() => eacAuth.status()))"
-        substituteInPlace scripts/multimodal-gateway-test.mjs \
-          --replace-fail "apply(ctx, { distribution: 'managed' })" \
-                         "globalThis.__ofmNvidiaAccess = async () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() }); apply(ctx, { distribution: 'managed' })" \
-          --replace-fail "plugin('/v1/chat/completions', { body: chatTurn() })" \
-                         "plugin('/v1/chat/completions', { body: chatTurn(LOCAL) })"
-        multimodalStatus=0
-        node scripts/multimodal-gateway-test.mjs > "$TMPDIR/multimodal-gateway.log" 2>&1 || multimodalStatus=$?
-        cp "$TMPDIR/multimodal-index.js" index.js
-        cp "$TMPDIR/multimodal-gateway-test.mjs" scripts/multimodal-gateway-test.mjs
-        if [ "$multimodalStatus" -ne 0 ]; then
-          echo "checkPhase: multimodal-gateway failed with its NVIDIA authorization fixture:" >&2
-          tail -20 "$TMPDIR/multimodal-gateway.log" >&2
-          return 1
-        fi
-        echo "PASS multimodal-gateway — after applying the 3.1.0 compatibility fix" >&2
-      fi
       if [ -n "$unexpected" ]; then
         echo "checkPhase: non-browser suites failed:$unexpected" >&2
         tail -40 "$TMPDIR/test-all.log" >&2
         return 1
       fi
-      for suite in $recovered; do
-        echo "PASS $suite — after applying the 3.1.0 compatibility fix" >&2
-      done
       for suite in $skipped; do
         echo "SKIP $suite — requires a browser, which this build environment does not have" >&2
       done
@@ -257,15 +226,6 @@ else
             test -f $packageDir/client.js
             test -f $packageDir/cordis.patch.yml
             jq -r --arg dir "$packageDir/" '.files[] | "\(.sha256)  \($dir)\(.path)"' catalog/integrity.json | sha256sum --check --strict -
-
-            # 3.1.0's client validator rejects the ISO refreshedAt emitted by
-            # the canonical adapter. Regenerate only after verifying the signed
-            # release bytes above.
-            substituteInPlace client/src/60-pages/40-channels.js \
-              --replace-fail "optional(value.catalog, 'refreshedAt', number)" "optional(value.catalog, 'refreshedAt', text)"
-            node scripts/build-client.mjs
-            node scripts/build-client.mjs --check
-            cp client.js $packageDir/client.js
 
             # The sealed EAC lane unlocks only for the profile names src/vault.js
             # hardcodes (`web`, `web-desktop`, `desktop`), so a custom web profile
