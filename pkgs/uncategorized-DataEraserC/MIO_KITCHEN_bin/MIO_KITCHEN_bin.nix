@@ -12,8 +12,8 @@
   autoPatchelfHook,
 }:
 let
-  version = "4.2.1";
-  releaseTag = "CI_BUILD_524";
+  version = "V5.0.3.R1";
+  releaseTag = "CI_BUILD_556";
   repo = "https://github.com/ColdWindScholar/MIO-KITCHEN-SOURCE";
   libpath = lib.makeLibraryPath [
     libxcb
@@ -29,7 +29,7 @@ stdenvNoCC.mkDerivation {
 
   src = fetchzip {
     url = "${repo}/releases/download/${releaseTag}/MIO-KITCHEN-${version}-linux.zip";
-    hash = "sha256-NXBuN55NydYB0stmqNYosxEXuYBPxk7VyMSMA+/Nd+E=";
+    hash = "sha256-LGmT9a4u91uUg52K+6o71jnUjuBuZoKUgMu6VIFFEZI=";
     stripRoot = false;
   };
 

@@ -44,7 +44,7 @@
   zlib,
 }:
 let
-  version = "1.3.5";
+  version = "1.3.6";
 
   plat =
     {
@@ -57,8 +57,8 @@ let
 
   hash =
     {
-      x86_64-linux = "sha256-dmEG6j/3ZhGdhq5nsFB3rJH+OjSO8BE5zsCKHZ+dhww=";
-      aarch64-linux = "sha256-j2QGrt90aBalir03TzcXA6CJmx6eNzvVi5UclQ3maEU=";
+      x86_64-linux = "sha256-iveHgtT5TqshqnOU2Pa7YqQX3j3Mj/jhvLCSSUq5R3g=";
+      aarch64-linux = "sha256-Dn2AJjT8RpgxvQ7BvMvAI1Yqo6IgQzf6gClsZt6Ucw8=";
     }
     .${stdenv.hostPlatform.system};
 
