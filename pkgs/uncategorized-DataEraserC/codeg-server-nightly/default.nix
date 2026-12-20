@@ -32,13 +32,13 @@ let
     name = releaseSource.file;
   };
 
-  version = "unstable-2026-12-15";
-  rev = "513091d1d90f49dcec4ca54681b5ffc80d13be04";
+  version = "unstable-2026-12-20";
+  rev = "7f63a640004105e1a3a108a902d3b8c204fee96a";
   src = fetchFromGitHub {
     owner = "spacering-net";
     repo = "codeg";
     inherit rev;
-    hash = "sha256-uFV50JruS4Crc9+lIvM1LLtC05BUK3hZTydNtqHKfa4=";
+    hash = "sha256-rH7G69cG7cPJ09L35fa2VHbEa2GWfx4Ypo1PH0V2xt4=";
   };
 
   backend = rustPlatform.buildRustPackage {
@@ -47,7 +47,7 @@ let
     __structuredAttrs = true;
     strictDeps = true;
     sourceRoot = "source/src-tauri";
-    cargoHash = "sha256-e79wW1NnMjs/r48JAXxjpCp7gFJvZgUHGNRV3YmxQnM=";
+    cargoHash = "sha256-RuOnV+1hAJJYx3qassNAHU/75+mVUcg/LSnVyx9E2W0=";
     doCheck = false;
     buildNoDefaultFeatures = true;
     buildFeatures = [ "server-bin" ];
