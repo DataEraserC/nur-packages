@@ -3,7 +3,6 @@
   stdenv,
   fetchurl,
   autoPatchelfHook,
-  gzip,
 }:
 let
   release = builtins.fromJSON (builtins.readFile ./release.json);
@@ -22,30 +21,31 @@ stdenv.mkDerivation {
     inherit (source) url hash;
   };
 
-  # The CLI loads this runtime helper beside its own executable; without it
-  # the code-mode tools are unavailable but ACP still starts.
-  codeModeHost = fetchurl {
-    url = source.codeModeHostUrl;
-    hash = source.codeModeHostHash;
-  };
-
-  # The upstream artifact is a single static-pie executable, not an archive.
+  # The upstream artifact is a tar.gz with a flat root.
   dontUnpack = true;
   # Stripping a self-contained release binary risks dropping the payload.
   dontStrip = true;
 
   nativeBuildInputs = [
     autoPatchelfHook
-    gzip
   ];
+
+  # The bundled musl loader and its BDMS host must stay byte-identical to their
+  # upstream archive; only the glibc code-mode host is patched for NixOS.
+  dontAutoPatchelf = true;
+
+  postFixup = ''
+    autoPatchelf $out/libexec/traecli/traex-code-mode-host
+  '';
 
   installPhase = ''
     runHook preInstall
 
     install -d $out/bin $out/libexec/traecli
-    gzip -dc $src > $out/libexec/traecli/traex
-    gzip -dc $codeModeHost > $out/libexec/traecli/traex-code-mode-host
-    chmod 0755 $out/libexec/traecli/traex $out/libexec/traecli/traex-code-mode-host
+    tar -xzf $src -C $out/libexec/traecli
+    chmod 0755 $out/libexec/traecli/traex $out/libexec/traecli/traex-code-mode-host \
+      $out/libexec/traecli/bdms/traex-bdms-host $out/libexec/traecli/bdms/ld-musl.so.1 \
+      $out/libexec/traecli/dependencies/bwrap $out/libexec/traecli/dependencies/rg
 
     # The binary reads this policy beside the executable; auto_update must be
     # false because the store is read-only and `traecli update` would fail.

@@ -5,7 +5,7 @@ set -euo pipefail
 
 # TRAE CLI publishes a per-channel manifest instead of GitHub releases. The
 # manifest carries every platform's URL, size and sha256, so the update only
-# has to rewrite release.json; the binary is a single gzip, not an archive.
+# has to rewrite release.json; since 0.225 the artifact is a tar.gz layout.
 DIR="$(dirname "$(readlink -f "$0")")"
 ATTR_PATH="${UPDATE_NIX_ATTR_PATH:?UPDATE_NIX_ATTR_PATH is not set}"
 MANIFEST_URL='https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae-cli/v2/public/stable/latest.json'
@@ -34,16 +34,13 @@ for system in x86_64-linux aarch64-linux; do
 	esac
 	main="$(jq -c --arg p "$platform" '.artifacts[] | select(.platform == $p)' <<<"$manifest")"
 	url="$(jq -r '.url' <<<"$main")"
+	if [ -z "$url" ] || [ "$url" = "null" ]; then
+		echo "traecli: manifest has no ${platform} artifact" >&2
+		exit 1
+	fi
 	hash="$(nix hash convert --hash-algo sha256 --to sri "$(jq -r '.sha256' <<<"$main")")"
-	host="$(jq -c --arg p "$platform" \
-		'.artifacts[] | select(.platform == $p) | .sidecars[] | select(.name == "code_mode_host")' \
-		<<<"$manifest")"
-	host_url="$(jq -r '.url' <<<"$host")"
-	host_hash="$(nix hash convert --hash-algo sha256 --to sri "$(jq -r '.sha256' <<<"$host")")"
 	jq --arg system "$system" --arg url "$url" --arg hash "$hash" \
-		--arg hostUrl "$host_url" --arg hostHash "$host_hash" \
-		'.[$system] = { url: $url, hash: $hash, codeModeHostUrl: $hostUrl, codeModeHostHash: $hostHash }' \
-		"$out" >"$out.new"
+		'.[$system] = { url: $url, hash: $hash }' "$out" >"$out.new"
 	mv "$out.new" "$out"
 done
 
