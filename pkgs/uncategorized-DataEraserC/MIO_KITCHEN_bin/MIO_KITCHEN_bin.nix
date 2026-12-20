@@ -29,7 +29,7 @@ stdenvNoCC.mkDerivation {
 
   src = fetchzip {
     url = "${repo}/releases/download/${releaseTag}/MIO-KITCHEN-${version}-linux.zip";
-    hash = "sha256-LGmT9a4u91uUg52K+6o71jnUjuBuZoKUgMu6VIFFEZI=";
+    hash = "sha256-xFGYzJroafgFwBTk9QvRFrHfGvkjcnmYGoAq2x/JsBc=";
     stripRoot = false;
   };
 

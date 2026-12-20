@@ -19,19 +19,19 @@ JSON=$(gh_api "repos/$REPO/releases/latest")
 TAG=$(jq -r .tag_name <<<"$JSON")
 ASSET=$(jq -r '.assets[].name | select(test("^MIO-KITCHEN-.*-linux\\.zip$"))' <<<"$JSON" | head -n1)
 [ -n "$TAG" ] && [ "$TAG" != "null" ] || {
-  echo "Failed to detect latest release" >&2
-  exit 1
+	echo "Failed to detect latest release" >&2
+	exit 1
 }
 VER=${ASSET#MIO-KITCHEN-}
 VER=${VER%-linux.zip}
 
 if [ "$TAG" = "$OLD_TAG" ] && [ "$VER" = "$OLD_VER" ]; then
-  echo "MIO_KITCHEN already at $OLD_VER ($OLD_TAG)"
-  exit 0
+	echo "MIO_KITCHEN already at $OLD_VER ($OLD_TAG)"
+	exit 0
 fi
 
 URL="https://github.com/$REPO/releases/download/$TAG/$ASSET"
-HASH=$(nix store prefetch-file --json "$URL" | jq -r .hash)
+HASH=$(nix store prefetch-file --unpack --json "$URL" | jq -r .hash)
 
 sed -i "s|^  releaseTag = \"[^\"]*\";|  releaseTag = \"$TAG\";|" "$FILE"
 sed -i "s|^  version = \"[^\"]*\";|  version = \"$VER\";|" "$FILE"
