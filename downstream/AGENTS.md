@@ -178,3 +178,7 @@ cpm.check_package(("packages.x86_64-linux.foo", False))
 ## 预编译二进制包
 
 - **升级后 autoPatchelf 报缺库时按库补齐 `buildInputs` 与 wrapper 的 `LD_LIBRARY_PATH`**：上游新增 Qt 插件会引入新的动态依赖，缺 `libGL`/`libEGL` 用 `libglvnd`，另按报错补 `wayland`、`libdrm`、`libxkbcommon` 与对应 `libxcb-*` 顶层包（注意当前 nixpkgs 属性名是 `libxcb-cursor`、`libxcb-wm` 等，不是 `xcb-util-*`）；MIO_KITCHEN_bin V5.0.3.R1 新增 PySide6 Qt wayland 插件实例
+
+## 更新脚本
+
+- **需要查询 GitHub release 的 update.sh 必须复用 `tools/github-api.sh`**：共享 runner 未认证 IP 的 REST 配额只有 60 次/小时，直接 `curl https://api.github.com/...` 会 403；source 仓库根 helper 并调用 `gh_latest_tag`/`gh_api`/`gh_release_assets`，它优先用 `GITHUB_TOKEN`/`GH_TOKEN`，失败时回退到 releases 重定向和 `releases.atom`（v2ray-rules-dat、wechat_dev_tools_appimage 的 403 实例）

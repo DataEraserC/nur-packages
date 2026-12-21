@@ -3,12 +3,15 @@
 # shellcheck shell=bash
 set -euo pipefail
 
+# shellcheck source=../../../tools/github-api.sh
+source "$(dirname "$(readlink -f "$0")")/../../../tools/github-api.sh"
+
 # Codeg publishes a signed server bundle per release: a tarball with the four
 # binaries and the Next.js static export, plus a `.sha256` next to it. The
 # GitHub "latest" release excludes release candidates, which is what the
-# package wants, so one API call gives the tag and each checksum gives the
-# bytes. Systems ride on parallel indexed arrays with case dispatch, never on
-# associative arrays whose hyphenated keys treefmt's shfmt would rewrite.
+# package wants, so one release lookup gives the tag and each checksum gives
+# the bytes. Systems ride on parallel indexed arrays with case dispatch, never
+# on associative arrays whose hyphenated keys treefmt's shfmt would rewrite.
 DIR="$(dirname "$(readlink -f "$0")")"
 ATTR_PATH="${UPDATE_NIX_ATTR_PATH:-codeg-server}"
 PKG="codeg-server"
@@ -16,7 +19,6 @@ RELEASE="$DIR/release.json"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-API="https://api.github.com/repos/spacering-net/codeg/releases/latest"
 SYSTEMS=(x86_64-linux aarch64-linux)
 
 arch_for() {
@@ -43,20 +45,11 @@ fetch() {
 	return 1
 }
 
-set +e
-fetch "$API" "$TMP/latest.json"
-status=$?
-set -e
-case "$status" in
-0) ;;
-2) exit 1 ;;
-*)
-	echo "$PKG: could not fetch $API; leaving release.json untouched" >&2
+tag="$(gh_latest_tag spacering-net/codeg || true)"
+if [ -z "$tag" ]; then
+	echo "$PKG: could not resolve the latest release tag; leaving release.json untouched" >&2
 	exit 0
-	;;
-esac
-
-tag="$(jq -r '.tag_name // ""' "$TMP/latest.json")"
+fi
 if ! [[ $tag =~ ^v[0-9][0-9.]*$ ]]; then
 	echo "$PKG: unexpected release tag '$tag'" >&2
 	exit 1

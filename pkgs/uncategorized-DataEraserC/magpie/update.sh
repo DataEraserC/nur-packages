@@ -1,7 +1,10 @@
 #!/usr/bin/env nix-shell
-#!nix-shell -i bash -p bash -p curl -p python3
+#!nix-shell -i bash -p bash -p curl -p jq -p python3
 # shellcheck shell=bash
 set -euo pipefail
+
+# shellcheck source=../../../tools/github-api.sh
+source "$(dirname "$(readlink -f "$0")")/../../../tools/github-api.sh"
 
 # Rewrite sources.nix from the latest yetone/magpie-releases SHA256SUMS.
 # Both packages (magpie, magpie-cli) read the same file.
@@ -16,7 +19,7 @@ ASSETS=(
 	magpie-cli-linux-arm64
 )
 
-tag="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')"
+tag="$(gh_latest_tag "$REPO" || true)"
 version="${tag#v}"
 if [ -z "$version" ]; then
 	echo "magpie: failed to read the latest release tag" >&2
