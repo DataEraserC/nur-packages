@@ -174,3 +174,7 @@ cpm.check_package(("packages.x86_64-linux.foo", False))
 - **代理只改该改的帧，其余逐行透传**：`codebuddy-acp` 仅在 `initialize` 响应里注入上游缺失的 `sessionCapabilities.list`、并把 `session/list` 截在自己这里应答，其余 JSON-RPC 原样双向转发；不选择 stdio ACP 时直接 `syscall.Exec` vendor，使 TUI 与 print 等行为和开销保持不变
 - **派生补丁里的文案跟随上游的分层，不要因为"上游是中文项目"就一律写中文**：webmux 没有 i18n 框架（无 gettext/go-i18n/多语言资源，前端字符串也硬编码），但两类文案语言不同——**面向用户的**（API 返回、hybrid 切换失败原因、tray 菜单）写简体中文，**面向开发者/只进日志的**（`slog` 字段、`http.Error`、内部校验错误）写英文。判断标准看**消费方**：错误最终出现在 UI 就中文，只被 `slog.Warn(..., "err", err)` 打出来就英文；领域术语（worktree、session/list、ACP、acpArg）两种都保留英文原词
 - **`session/list` 的数据从 CLI 自己的落盘会话推导，字段语义必须与消费端的解析方式对齐**：`updatedAt` 取 `.jsonl` 的 mtime 并格式化成 RFC3339Nano（消费端用 `time.Parse(time.RFC3339Nano, ...)`，格式不符的会话永远不入选且**不会报错**，现象只是"看起来没有会话"）；`cwd` 从文件头部记录里恢复，不要按目录名反推（slug 有损）；`title` 取首条用户消息截断。上游若把会话落盘位置改成可配置目录，要跟着 `CODEBUDDY_CONFIG_DIR` 走而不是硬编码 `$HOME/.codebuddy`
+
+## 预编译二进制包
+
+- **升级后 autoPatchelf 报缺库时按库补齐 `buildInputs` 与 wrapper 的 `LD_LIBRARY_PATH`**：上游新增 Qt 插件会引入新的动态依赖，缺 `libGL`/`libEGL` 用 `libglvnd`，另按报错补 `wayland`、`libdrm`、`libxkbcommon` 与对应 `libxcb-*` 顶层包（注意当前 nixpkgs 属性名是 `libxcb-cursor`、`libxcb-wm` 等，不是 `xcb-util-*`）；MIO_KITCHEN_bin V5.0.3.R1 新增 PySide6 Qt wayland 插件实例

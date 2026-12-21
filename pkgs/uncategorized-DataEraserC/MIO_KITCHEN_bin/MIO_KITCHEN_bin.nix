@@ -9,6 +9,16 @@
   libxcb,
   libxau,
   libxdmcp,
+  libglvnd,
+  libdrm,
+  libxkbcommon,
+  libxcb-cursor,
+  libxcb-image,
+  libxcb-keysyms,
+  libxcb-render-util,
+  libxcb-util,
+  libxcb-wm,
+  wayland,
   autoPatchelfHook,
 }:
 let
@@ -21,6 +31,16 @@ let
     libxcursor
     libxau
     libxdmcp
+    libglvnd
+    libdrm
+    libxkbcommon
+    libxcb-cursor
+    libxcb-image
+    libxcb-keysyms
+    libxcb-render-util
+    libxcb-util
+    libxcb-wm
+    wayland
   ];
 in
 stdenvNoCC.mkDerivation {
@@ -47,6 +67,16 @@ stdenvNoCC.mkDerivation {
     libxcb
     libxau
     libxdmcp
+    libglvnd
+    libdrm
+    libxkbcommon
+    libxcb-cursor
+    libxcb-image
+    libxcb-keysyms
+    libxcb-render-util
+    libxcb-util
+    libxcb-wm
+    wayland
   ];
 
   installPhase = ''
