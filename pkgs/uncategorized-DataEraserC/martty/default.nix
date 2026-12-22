@@ -9,20 +9,20 @@
 }:
 buildNpmPackage (finalAttrs: {
   pname = "martty";
-  version = "0.3.3";
+  version = "0.3.4";
 
   __structuredAttrs = true;
   strictDeps = true;
 
   src = fetchurl {
     url = "https://registry.npmjs.org/martty/-/martty-${finalAttrs.version}.tgz";
-    hash = "sha256-C7hUNIUh8q03Q6FFGncLltQhZw3vfIhWy0lnUJCEyuQ=";
+    hash = "sha256-jcsGYoXVrZyozA7Ull68lySrTZFoMkkquQLG81uJXVA=";
   };
 
   sourceRoot = "package";
   nodejs = nodejs_24;
 
-  npmDepsHash = "sha256-Zwi8/k7kNCR9J5yTOIT4dxfBLV8Bctt56mdJMkrqvUM=";
+  npmDepsHash = "sha256-07uFNKoR850l8MUiW3sxmsSnR9KL4ll80ZpDCZX5e10=";
   npmFlags = [ "--omit=dev" ];
   dontNpmBuild = true;
   dontNpmPrune = true;

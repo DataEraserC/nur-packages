@@ -1,13 +1,13 @@
 {
-  "version": "1.9.9",
+  "version": "1.9.10",
   "x86_64-linux": {
     "url": "https://zhenze-huhehaote.cmecloud.cn/desktop/manager/public/link/download?os=linuxX64Client",
-    "file": "MobileClaw_1.9.9_x86_64.deb",
-    "hash": "sha256-HjSXq7phF1wC27IewvZksTmmtLsWccL8xOc1M/CJQ80="
+    "file": "MobileClaw_1.9.10_x86_64.deb",
+    "hash": "sha256-lopiZd20JvqeL3zqapYwaGtomeN41+NQcjDZJE9Lelg="
   },
   "aarch64-linux": {
     "url": "https://zhenze-huhehaote.cmecloud.cn/desktop/manager/public/link/download?os=linuxArm64Client",
-    "file": "MobileClaw_1.9.9_aarch64.deb",
-    "hash": "sha256-dU6A7JD2JXNjVRW5Ka6GIvgfbLVa8WdLg3eRzEkjUEM="
+    "file": "MobileClaw_1.9.10_aarch64.deb",
+    "hash": "sha256-Cos7UKig0FEBTXtiDdasF1pltLOuamd63v6c1BP8tz4="
   }
 }

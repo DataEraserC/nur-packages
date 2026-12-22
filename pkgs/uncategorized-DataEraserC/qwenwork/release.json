@@ -1,15 +1,15 @@
 {
-  "version": "2.3.4-26120601",
+  "version": "2.5.0-26121701",
   "x86_64-linux": {
     "url": "https://assets.qwenwork.cn/release/latest/qwenworkcn-linux-amd64.deb",
     "file": "qwenworkcn-linux-amd64.deb",
-    "hash": "sha256-1jNWyMf1TgyNMaziifvEPB+nj/gVrqj4aAizg1LL2nc=",
-    "etag": "\"2359E1DFBDE75FA750B50BFC94C05198-158\""
+    "hash": "sha256-bgI7ZQvUVq65UJXzQFif5rxH4jSOfGRWcUoobXVH8Ks=",
+    "etag": "\"83C8FD12BD001E9EE5AB080985282551-144\""
   },
   "aarch64-linux": {
     "url": "https://assets.qwenwork.cn/release/latest/qwenworkcn-linux-arm64.deb",
     "file": "qwenworkcn-linux-arm64.deb",
-    "hash": "sha256-LxMtZmfno3Mw6Yfh4M1fJI4J0AK1LcEMRrETHCvn3ls=",
-    "etag": "\"1253F28D62A4E147BD25234984BF6AF7-152\""
+    "hash": "sha256-eX0yabl8cGWdCQZIDwdw5cpLFwC3F/fEUphWTIwTDGk=",
+    "etag": "\"69BE47ED2CC17183F4983E0A63B0CED5-139\""
   }
 }
