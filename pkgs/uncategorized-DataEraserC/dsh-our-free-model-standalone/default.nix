@@ -105,16 +105,25 @@ stdenv.mkDerivation (finalAttrs: {
         # (`git init -q` below only makes it empty, and fetchGit also stores a
         # .git-less tree), hence the misleading "path exists on disk, but not in
         # <rev>" failure; the remaining 99 suites still run.
-        substituteInPlace scripts/test-all.mjs \
-          --replace-fail "  ['legacy-upgrade', 'legacy-upgrade-test.mjs', mode === 'contributor' ? [] : ['--production']]," ""
-        substituteInPlace scripts/test-all.mjs \
-          --replace-fail "  ['transition-upgrade', 'transition-upgrade-test.mjs', [], 120_000]," ""
-        substituteInPlace packages/local-hub/shared/system-archive.mjs \
-          --replace-fail ": '/usr/bin'" ": '${systemTarBin}/bin'"
-        substituteInPlace src/plugin-platform/helpers/process.mjs \
-          --replace-fail "/usr/bin/tar" "${systemTar}"
-        substituteInPlace packages/local-hub/shared/tests/platform.test.mjs \
-          --replace-fail "/usr/bin/tar" "${systemTar}"
+        # Drop the list entries by suite name rather than matching one whole
+        # literal: upstream retunes per-suite timeouts and argv (3.2.3 raised
+        # transition-upgrade to 420_000), which silently stopped the old
+        # --replace-fail strings from matching.
+        sed -i -E "/^  \['(legacy-upgrade|transition-upgrade)', '(legacy-upgrade|transition-upgrade)-test\.mjs'/d" \
+          scripts/test-all.mjs
+        # Both must be gone; a leftover only surfaces much later as the
+        # misleading "path exists on disk, but not in <rev>" from git replay.
+        ! grep -qF -- "-upgrade-test.mjs" scripts/test-all.mjs
+        # 3.2.3 moved system-archive.mjs and process.mjs into the signed
+        # catalog/integrity.json, so checkPhase cannot rewrite them before the
+        # 'manifest' and 'release' suites verify the pristine tree. Run those
+        # two suites explicitly first, drop their test-all entries, then patch
+        # the files only for the remaining suites and restore them before
+        # installPhase; postInstall rewrites the installed copies after its
+        # digest gate. See checkPhase/postInstall.
+        sed -i -E "/^  \['(manifest|release)', '(build-manifest|release-e2e)\.mjs'/d" \
+          scripts/test-all.mjs
+        ! grep -qE "^  \['(manifest|release)', '(build-manifest|release-e2e)\.mjs'" scripts/test-all.mjs
         substituteInPlace packages/local-hub/agents/tests/run.mjs \
           --replace-fail "fileURLToPath(new URL('../../../../../../.ofm-task-data/local-hub/cache/b5/', import.meta.url))" "path.join(process.env.TMPDIR, 'ofm-task-data/local-hub/cache/b5')"
         substituteInPlace packages/local-hub/agents/tests/sandbox.mjs \
@@ -179,6 +188,25 @@ stdenv.mkDerivation (finalAttrs: {
     # above) and keep their real output, so the SKIP lines below quote what
     # actually happened.
     export OFM_PLAYWRIGHT_MODULE=${noBrowserPlaywright}
+    # 3.2.3 moved packages/local-hub/shared/system-archive.mjs and
+    # src/plugin-platform/helpers/process.mjs into the signed
+    # catalog/integrity.json, so the manifest and release suites (which read
+    # the pristine tree and the git index staged above) must run before any
+    # rewrite. Check them explicitly, then rewrite the two files and
+    # platform.test.mjs only for the remaining test-all suites, and restore the
+    # pristine bytes before installPhase copies the tree.
+    node scripts/build-manifest.mjs --check
+    node scripts/release-e2e.mjs
+    patchedFiles="packages/local-hub/shared/system-archive.mjs src/plugin-platform/helpers/process.mjs packages/local-hub/shared/tests/platform.test.mjs"
+    for file in $patchedFiles; do
+      cp "$file" "$TMPDIR/pristine-$(printf '%s' "$file" | tr / _)"
+    done
+    substituteInPlace packages/local-hub/shared/system-archive.mjs \
+      --replace-fail ": '/usr/bin'" ": '${systemTarBin}/bin'"
+    substituteInPlace src/plugin-platform/helpers/process.mjs \
+      --replace-fail "/usr/bin/tar" "${systemTar}"
+    substituteInPlace packages/local-hub/shared/tests/platform.test.mjs \
+      --replace-fail "/usr/bin/tar" "${systemTar}"
     suiteStatus=0
     node scripts/test-all.mjs 2>&1 | tee "$TMPDIR/test-all.log" || suiteStatus=$?
     # Only the browser suites may fail here. Anything else is a real failure.
@@ -221,6 +249,9 @@ stdenv.mkDerivation (finalAttrs: {
     for suite in $skipped; do
       echo "SKIP $suite — requires a browser, which this build environment does not have" >&2
     done
+    for file in $patchedFiles; do
+      cp "$TMPDIR/pristine-$(printf '%s' "$file" | tr / _)" "$file"
+    done
     runHook postCheck
   '';
 
@@ -252,6 +283,16 @@ stdenv.mkDerivation (finalAttrs: {
     test -f $packageDir/packages/standalone/web/index.html
     test -f $packageDir/vendor/channel-pack/qoder-auth-wasm.wasm
     jq -r --arg dir "$packageDir/" '.files[] | "\(.sha256)  \($dir)\(.path)"' catalog/integrity.json | sha256sum --check --strict -
+
+    # 3.2.3 moved these two sources into the signed catalog manifest, so
+    # postPatch can no longer rewrite them without failing the manifest/release
+    # suites and the digest gate above. Patch the installed copies after the
+    # gate instead: the build tree stays pristine and the NixOS install still
+    # resolves tar (upstream's hardcoded /usr/bin/tar does not exist here).
+    substituteInPlace $packageDir/packages/local-hub/shared/system-archive.mjs \
+      --replace-fail ": '/usr/bin'" ": '${systemTarBin}/bin'"
+    substituteInPlace $packageDir/src/plugin-platform/helpers/process.mjs \
+      --replace-fail "/usr/bin/tar" "${systemTar}"
   '';
 
   doInstallCheck = true;
