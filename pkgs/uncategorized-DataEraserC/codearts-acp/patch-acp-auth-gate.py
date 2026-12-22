@@ -25,12 +25,13 @@ import sys
 # minifier renames it between releases (26.12.5 changed `re.info` -> `ne.info`
 # and the callee to `o4`, which broke the old one-shot `re.info` match). The
 # stable upstream symbol AUTH_FAILED_NO_AKSK anchors the site while the
-# callee is matched by wildcard. A count other than one, or a callee whose
-# length breaks the equal-length rule, means upstream changed the gate, so
-# fail loudly instead of shipping a silently different binary.
+# callee and the message formatter are matched by wildcard (26.12.7.7
+# renamed the formatter `h` -> `f`). A count other than one, or a callee
+# whose length breaks the equal-length rule, means upstream changed the
+# gate, so fail loudly instead of shipping a silently different binary.
 # argv: <kernel binary path>
 pattern = re.compile(
-    rb"if\(!([A-Za-z_$][A-Za-z0-9_$]*)\(\)\)[A-Za-z_$][A-Za-z0-9_$]*\.info\(h\(u\.AUTH_FAILED_NO_AKSK"
+    rb"if\(!([A-Za-z_$][A-Za-z0-9_$]*)\(\)\)[A-Za-z_$][A-Za-z0-9_$]*\.info\([A-Za-z_$][A-Za-z0-9_$]*\(u\.AUTH_FAILED_NO_AKSK"
 )
 data = open(sys.argv[1], "rb").read()
 matches = list(pattern.finditer(data))
