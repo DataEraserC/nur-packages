@@ -1,11 +1,11 @@
 {
-  "version": "26.12.6",
+  "version": "26.12.7.8",
   "x86_64-linux": {
-    "url": "https://apsoutheast1-cloudide-marketplace.obs.ap-southeast-1.myhuaweicloud.com/codearts/cli_tui/latest/codearts-install-26.12.6-linux-x64.tar.gz",
-    "hash": "sha256-UBHOZu2nYXaltL82nCEByUgTiWXbQf7AxUPvgPUPbNc="
+    "url": "https://apsoutheast1-cloudide-marketplace.obs.ap-southeast-1.myhuaweicloud.com/codearts/cli_tui/latest/codearts-install-26.12.7.8-linux-x64.tar.gz",
+    "hash": "sha256-dJ0a32QerF1W2LCqUhOoZS6wmIhuwy8Hiqd8DvAAgVI="
   },
   "aarch64-linux": {
-    "url": "https://apsoutheast1-cloudide-marketplace.obs.ap-southeast-1.myhuaweicloud.com/codearts/cli_tui/latest/codearts-install-26.12.6-linux-arm64.tar.gz",
-    "hash": "sha256-hD5kzXLUY/rRhICom1VE3wsan/0MdZSm732k4yF4Z2M="
+    "url": "https://apsoutheast1-cloudide-marketplace.obs.ap-southeast-1.myhuaweicloud.com/codearts/cli_tui/latest/codearts-install-26.12.7.8-linux-arm64.tar.gz",
+    "hash": "sha256-N/zFC12IcZr6Vvy1zsAFRcWIJJ0rpwSNP8EKp5VCu5M="
   }
 }

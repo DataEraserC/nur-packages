@@ -1,11 +1,11 @@
 {
-  "version": "26.12.5",
+  "version": "26.12.7.7",
   "x86_64-linux": {
-    "url": "https://codearts-agent-obs-cdn.huaweicloud.com/codearts/cli_tui/latest/codearts-install-26.12.5-linux-x64.tar.gz",
-    "hash": "sha256-4bRXEuY5WZdx9B6YS34axFNI1v+KFDnF4HCtvthyLdY="
+    "url": "https://codearts-agent-obs-cdn.huaweicloud.com/codearts/cli_tui/latest/codearts-install-26.12.7.7-linux-x64.tar.gz",
+    "hash": "sha256-5i+1Nn034sfjoJgH2Wh2j20bw3Jzyo1SVXEoRT35TuM="
   },
   "aarch64-linux": {
-    "url": "https://codearts-agent-obs-cdn.huaweicloud.com/codearts/cli_tui/latest/codearts-install-26.12.5-linux-arm64.tar.gz",
-    "hash": "sha256-qCMSamsgq3ThXxyJer9gVMWlWo9j2DLjaFnAPD+2PbQ="
+    "url": "https://codearts-agent-obs-cdn.huaweicloud.com/codearts/cli_tui/latest/codearts-install-26.12.7.7-linux-arm64.tar.gz",
+    "hash": "sha256-JmuDecd/fjbEa65lX6pout6A05JfAl60IDSaEb4vlwU="
   }
 }

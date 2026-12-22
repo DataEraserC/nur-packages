@@ -26,7 +26,11 @@ let
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "codearts";
-  inherit (release) version;
+  # release.json keeps the full release id (four components since 26.12.7.7)
+  # for update detection, but the kernel's own Vw() normalizer reports only
+  # the first three components on --version, so versionCheckHook has to
+  # compare against that three-part form.
+  version = lib.concatStringsSep "." (lib.take 3 (lib.splitString "." release.version));
 
   __structuredAttrs = true;
   strictDeps = true;
