@@ -10,13 +10,13 @@
 }:
 
 let
-  version = "2026.12.17";
+  version = "2026.12.22";
 
   src = fetchFromGitHub {
     owner = "netease-youdao";
     repo = "LobsterAI";
     tag = version;
-    hash = "sha256-6aNM3X//j3/XYguR1dpfHCpXFmkKzXPG7/yKWKaZCl4=";
+    hash = "sha256-SN8EPTvTsI+VK6ixdf7QDBnR6v4eZfh/kO3hz7mBFtc=";
   };
 
   # Since 2026.11.27 LobsterAI ships the dsh (DeepSeek Harness) engine instead of
@@ -103,7 +103,7 @@ let
   appDeps = fetchNpmDeps {
     name = "lobsterai-${version}-npm-deps";
     inherit src;
-    hash = "sha256-NDmNPB7Q1d1pw0sJH7aa6CaO2NCkV6eDxF+sS40VvTA=";
+    hash = "sha256-WtSmYLC9+SoNtzKvv/Ra4LOH2uzpwCaKZRzxEuVCpzM=";
     postPatch = ''
       cp ${./package-lock.json} package-lock.json
     '';

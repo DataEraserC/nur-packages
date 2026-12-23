@@ -8,11 +8,11 @@
 }:
 buildNpmPackage (finalAttrs: {
   pname = "9router";
-  version = "0.6.3";
+  version = "0.6.5";
 
   src = fetchurl {
     url = "https://registry.npmjs.org/9router/-/9router-${finalAttrs.version}.tgz";
-    hash = "sha256-s4lRHtZBTRziMLWJs7B/B5y0RpI8+CbiIeCYUpqtYP8=";
+    hash = "sha256-+DsBfE0c1ceRXx/QgRPZ1rnaUVR1Qxp9WOZXlCo81J4=";
   };
 
   __structuredAttrs = true;

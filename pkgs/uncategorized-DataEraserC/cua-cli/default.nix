@@ -25,8 +25,8 @@
 }:
 let
   versionData = {
-    tag = "cua-sdk-v0.33.1";
-    hash = "sha256-zQHYlKWt8d7boiWCDAhZoImQTQnq9d1HLOQnU/DF8uQ=";
+    tag = "cua-sdk-v0.33.7";
+    hash = "sha256-rWVUugq5wI+yrOKATOQEKbGp/YThh8aFb4si2BIazSs=";
   };
   version = lib.removePrefix "cua-sdk-v" versionData.tag;
   # Same tag as the binary: the skills describe the CLI's own commands, so a
