@@ -53,3 +53,11 @@
   [会话ID]` 回 TUI；nix-config 侧据此接 `modules.doubao-cli` 与 WebMux 的
   `1 global + 2 multi-instance`（direct form 是 `doubao ...`，wrapped 是
   `multi-instance doubao-cli N ...`）。
+- **共享 `--type=service` 后端不能被客户端进程树回收**：同一状态目录（multi-instance
+  的一个实例，或 global 账号）的多个 `acp serve` 共用由首个 `acp serve` 拉起的
+  `doubao --type=service`（属于那个连接的进程树）；客户端若 kill_tree 该连接（codeg 的
+  ACP idle sweep），后端和同账号其他正在工作的 `acp serve` 会一起断开。同仓库的
+  `doubao-acp-shared` 通过 `overrideAttrs` 基于本包构建，并在同一输出新增
+  `bin/doubao-acp-shared`，先 `setsid` 拉起 detached service 再 exec 本包的 `doubao`
+  规避；它不依赖 multi-instance，需要时由消费侧把可执行文件指向该命令。详见该包
+  `AGENTS.md` 与 `downstream/WORKAROUNDS.md` 的 `NUR-WA-001`。

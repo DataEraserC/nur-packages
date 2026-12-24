@@ -3,6 +3,7 @@
 本文件收纳 [xddxdd/nur-packages](https://github.com/xddxdd/nur-packages) 的 DataEraserC fork 的下游经验与规则（上游仓库没有的内容）；根 [`AGENTS.md`](../AGENTS.md) 保持上游原文，以最小化同步上游时的合并冲突。
 
 - **下游治理汇总**：Fork 的 CI 启用/禁用、配置、治理成文见 [`downstream/README.md`](README.md)（指南 [`downstream/AGENTS.md`](AGENTS.md)）
+- **Workaround 登记**：下游为上游缺陷新增的兜底包/包装器/补丁必须登记到 [`downstream/WORKAROUNDS.md`](WORKAROUNDS.md)（含 What & where、Why、Removal condition、Added、Revisit、Status），并在对应包的 `AGENTS.md` 引用编号；上游修复后删除代码并把行标为 `removed`。若消费侧（如 nix-config）也登记对应 workaround，两边用同一个问题描述互相指向
 - **硬规则**：根 `AGENTS.md`「工作流程」要求的『修改包后更新经验教训』，在本 fork 一律写入本文件，禁止写入根 `AGENTS.md`
 - Fork 仓库管理、维护者列表、AI 参与记录等 Fork 特有规则见 [`pkgs/uncategorized-DataEraserC/_docs/AGENTS.md`](../pkgs/uncategorized-DataEraserC/_docs/AGENTS.md) 中的「Fork 特有规则」章节；自有模块的规则在 [`modules/AGENTS.md`](../modules/AGENTS.md)；单包经验在各包目录的 `AGENTS.md`
 - **更新 WebMux、`webmux-acp`、`codebuddy-acp` 或其 nix-config 接线时**，先读 [`webmux-codebuddy-acp-requirements.md`](../pkgs/uncategorized-DataEraserC/_docs/webmux-codebuddy-acp-requirements.md)，按稳定需求 ID 逐项验证并在交付摘要记录结果；该文件是这些跨包/跨仓不变量的单一事实源

@@ -11,6 +11,10 @@ upstream stay conflict-free.
   repository settings (`gh workflow disable <id>`), never by editing/deleting it.
 - Keep all downstream behaviour in downstream-only files, documented here.
 
+Downstream package workarounds (packages that exist only to work around an
+upstream bug or client behavior) are registered in
+[WORKAROUNDS.md](WORKAROUNDS.md).
+
 ## Features — what this fork maintains
 
 | ID | Item | Status | Notes / removal |
