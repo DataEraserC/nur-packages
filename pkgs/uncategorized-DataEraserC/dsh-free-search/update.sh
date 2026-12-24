@@ -1,5 +1,5 @@
 #!/usr/bin/env nix-shell
-#!nix-shell -i bash -p bash -p coreutils -p curl -p gnused -p jq -p nix-update -p pnpm_11
+#!nix-shell -i bash -p bash -p coreutils -p curl -p gnused -p jq -p nix-update -p pnpm_11 -p nodejs
 # shellcheck shell=bash
 set -euo pipefail
 
@@ -18,8 +18,8 @@ ATTR=${UPDATE_NIX_ATTR_PATH:-uncategorized-DataEraserC.dsh-free-search}
 FLAT=${ATTR##*.}
 
 die() {
-  printf 'dsh-free-search: %s\n' "$*" >&2
-  exit 1
+	printf 'dsh-free-search: %s\n' "$*" >&2
+	exit 1
 }
 
 cd "$ROOT"
@@ -48,8 +48,8 @@ OUT=$(nix build --no-link ".#$FLAT.pnpmDeps" 2>&1)
 set -e
 GOT=$(printf '%s\n' "$OUT" | sed -n 's/.*got: *\(sha256-[A-Za-z0-9+/=]*\).*/\1/p' | head -1)
 [ -n "$GOT" ] || {
-  printf '%s\n' "$OUT" >&2
-  die "could not read the pnpmDeps hash"
+	printf '%s\n' "$OUT" >&2
+	die "could not read the pnpmDeps hash"
 }
 sed -i "s|pnpmDepsHash = \"\";|pnpmDepsHash = \"$GOT\";|" "$DIR/default.nix"
 nix build --no-link ".#$FLAT.pnpmDeps"
