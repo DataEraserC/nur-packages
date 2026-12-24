@@ -25,8 +25,8 @@
 }:
 let
   versionData = {
-    tag = "cua-sdk-v0.33.7";
-    hash = "sha256-rWVUugq5wI+yrOKATOQEKbGp/YThh8aFb4si2BIazSs=";
+    tag = "cua-sdk-v0.34.10";
+    hash = "sha256-GtvRVrVHPUmUxIImvIqz9teLYkBU1EEw0+Nzr7MCS70=";
   };
   version = lib.removePrefix "cua-sdk-v" versionData.tag;
   # Same tag as the binary: the skills describe the CLI's own commands, so a
@@ -36,7 +36,7 @@ let
   skills = {
     "cua-sandboxes/SKILL.md" = fetchurl {
       url = skillUrl "cua-sandboxes/SKILL.md";
-      hash = "sha256-6VKoWQpJzh9dKRwhyRI9IzkhzU4IlRKkwqjSxAcZAHw=";
+      hash = "sha256-zEwb9IYO7v9IwWJWGDDLcCtYxLMnymkkXf0A2nkwlFI=";
     };
     "gui-automation/SKILL.md" = fetchurl {
       url = skillUrl "gui-automation/SKILL.md";

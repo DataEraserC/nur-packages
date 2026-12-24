@@ -53,7 +53,7 @@ let
 in
 python3Packages.buildPythonApplication (finalAttrs: {
   pname = "box-agent";
-  version = "0.9.8";
+  version = "1.0.10";
 
   pyproject = true;
 

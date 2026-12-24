@@ -36,11 +36,11 @@
 let
   versionData = {
     # The tag that release-please cut for the driver, e.g. cua-driver-rs-v0.38.0.
-    tag = "cua-driver-rs-v0.81.1";
-    hash = "sha256-KkqogxdX/GrENrKMXoDIXVQuIDIPnVRoCdCCkhoah80=";
+    tag = "cua-driver-rs-v0.85.0";
+    hash = "sha256-ErgbFB/17UEE+gcrRiISGvR/wNgxslwEYMtJCt/4tzA=";
     # cua-driver-rs-v<version>-skills.tar.gz from the same release; the asset
     # name keeps the legacy -rs suffix.
-    skillsHash = "sha256-mhal7Z13V912Rm+RpyixPoqoxF5Gh5yr8OKy00eWuQk=";
+    skillsHash = "sha256-OJ0sEconSsNK/xLO2L/O4eZnQH5/nM+gQkqMskIOCa4=";
   };
   version = lib.removePrefix "cua-driver-rs-v" versionData.tag;
   src = fetchFromGitHub {

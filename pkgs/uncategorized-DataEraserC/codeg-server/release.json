@@ -1,13 +1,13 @@
 {
-  "version": "0.58.1",
+  "version": "0.59.0",
   "x86_64-linux": {
-    "url": "https://github.com/spacering-net/codeg/releases/download/v0.58.1/codeg-server-linux-x64.tar.gz",
+    "url": "https://github.com/spacering-net/codeg/releases/download/v0.59.0/codeg-server-linux-x64.tar.gz",
     "file": "codeg-server-linux-x64.tar.gz",
-    "hash": "sha256-huS2rg6jm/KFu4uLkSGHLSMI+8oCFKRvnW0xlZn7YJE="
+    "hash": "sha256-tDUlLmrj2U8B1yhLEzC7HNnedI3Y+QIRKXiGqJh1qs4="
   },
   "aarch64-linux": {
-    "url": "https://github.com/spacering-net/codeg/releases/download/v0.58.1/codeg-server-linux-arm64.tar.gz",
+    "url": "https://github.com/spacering-net/codeg/releases/download/v0.59.0/codeg-server-linux-arm64.tar.gz",
     "file": "codeg-server-linux-arm64.tar.gz",
-    "hash": "sha256-SIiAgXkBFX/FhzwOR80zkK7oHkVK3LHyo0fLbD6tXVQ="
+    "hash": "sha256-LtsPRJWAUnsGuwxGTNCRqGRjpbIFKtd8sOiTOuZpuro="
   }
 }
