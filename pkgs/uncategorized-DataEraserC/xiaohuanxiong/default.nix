@@ -171,7 +171,7 @@ stdenv.mkDerivation (finalAttrs: {
     # which makes the PyInstaller runtime (`box-agent-acp`) segfault while parsing
     # its own image. Rewriting only the interpreter leaves its layout intact.
     for exe in \
-      raccoon-ai \
+      raccoon-ai.bin \
       chrome-sandbox \
       chrome_crashpad_handler; do
       patchelf --set-interpreter ${stdenv.cc.bintools.dynamicLinker} "$out/opt/xiaohuanxiong/$exe"
