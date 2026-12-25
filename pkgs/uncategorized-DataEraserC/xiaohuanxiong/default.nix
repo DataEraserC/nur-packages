@@ -40,6 +40,7 @@
   pango,
   systemd,
   util-linux,
+  wayland,
   xdg-utils,
   zlib,
 }:
@@ -96,6 +97,7 @@ let
     stdenv.cc.cc.lib
     systemd
     util-linux
+    wayland
     xdg-utils
     zlib
   ];
