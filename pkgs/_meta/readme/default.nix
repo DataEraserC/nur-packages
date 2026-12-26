@@ -83,9 +83,9 @@ writeTextFile {
   derivationArgs.__structuredAttrs = true;
   derivationArgs.strictDeps = true;
   text = ''
-    # DataEraserC's NUR Packages
+    # Lan Tian's NUR Packages
 
-    ![Build and populate cache](https://github.com/DataEraserC/nur-packages/workflows/Build%20and%20populate%20cache/badge.svg)
+    ![Build and populate cache](https://github.com/xddxdd/nur-packages/workflows/Build%20and%20populate%20cache/badge.svg)
 
     ## Warning
 
@@ -100,8 +100,8 @@ writeTextFile {
     {
       inputs = {
         nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-        nur-DataEraserC = {
-          url = "github:DataEraserC/nur-packages";
+        nur-xddxdd = {
+          url = "github:xddxdd/nur-packages";
           inputs.nixpkgs.follows = "nixpkgs";
         };
       };
@@ -111,10 +111,10 @@ writeTextFile {
           system = "x86_64-linux";
           modules = [
             # Add packages from this repo
-            inputs.nur-DataEraserC.nixosModules.setupOverlay
+            inputs.nur-xddxdd.nixosModules.setupOverlay
 
             # Setup QEMU userspace emulation that works with Docker
-            inputs.nur-DataEraserC.nixosModules.qemu-user-static-binfmt
+            inputs.nur-xddxdd.nixosModules.qemu-user-static-binfmt
 
             # Binary cache (optional, see guide below)
             inputs.nur-xddxdd.nixosModules.nix-cache-attic
@@ -152,8 +152,8 @@ writeTextFile {
   '';
   meta = {
     maintainers = with lib.maintainers; [ xddxdd ];
-    description = "README.md for DataEraserC's NUR Repo";
-    homepage = "https://github.com/DataEraserC/nur-packages";
+    description = "README.md for Lan Tian's NUR Repo";
+    homepage = "https://github.com/xddxdd/nur-packages";
     license = lib.licenses.unlicense;
   };
 }

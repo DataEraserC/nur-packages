@@ -28,6 +28,7 @@
 - 这类 `flake.lock` 变更**单独提交**，提交信息写明与 nix-config 对齐（如 `chore(flake): align nixpkgs input with nix-config`），不要混进包改动或上游合并的提交
 - 对齐后 README 需用 `nix build --no-link --print-out-paths .#_meta.readme` 重新生成：部分包的 `version` 来自 nixpkgs，rev 变化会改到 README 的版本列
 - **每次更新上游并 merge 进下游后，顺手检查并重新对齐该 nixpkgs rev**
+- **README/howto 模板放在下游独有的 `downstream/readme.nix` / `downstream/howto.nix`，不要改上游的 `pkgs/_meta/*`**：上游文件保持原样以免每次上游动模板都冲突；在 `pkgs/uncategorized-DataEraserC/default.nix` 里把本组导出的 `_meta` 覆盖为 `upstreamMeta // { readme = callPackage ../../downstream/readme.nix { _meta = upstreamMeta; }; howto = ...; }`（`uncategorized-DataEraserC` 是最后一个 flat group，`foldl //` 会用它覆盖顶层 `_meta`；`upstreamMeta` 通过 `callPackage ../../pkgs/_meta { inherit loadPackages; }` 取得，上游将来新增 `_meta` 子包自动保留）。改模板后用 `nix build --no-link --print-out-paths .#_meta.readme` 重生成并提交。fork 化模板时只改标题和 flake input 名不够，还必须核对缓存、命名空间与徽章——本 fork 的缓存是 `helpers/meta.nix` 的 `cachixUrl`/`cachixPublicKey`（上游 `atticUrl`/`atticPublicKey` 是 `cache.lantian.pub`，本 fork 不推送），模块用 `nixosModules.nix-cache-cachix`（`nix-cache-attic` 仍指向 lantian），变量 snippet 用 `inputs.nur-DataEraserC.meta.cachixUrl`/`.cachixPublicKey`（flake 输出 `meta`；fork 未注册 NUR，`nur.repos.xddxdd.*` 无效），徽章指向 `.github/workflows/dataeraserc-build-cache.yml`（上游 `Build and populate cache` 已禁用）。生成器通用坑：表格单元格必须转义 `|`/换行（`rime-ice` 等 description 含 `|`，不转义会把行拆列）；flat group 的包同时出现在顶层 `_packages` 和命名包集里，顶层 `(Uncategorized)` 需按 flat group 成员名去重，空 attrset（如 `UnknownAnimeGamePS` 的空桩）要跳过避免 0 包小节
 
 ## Nix 包定义规范
 

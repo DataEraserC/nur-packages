@@ -2,6 +2,7 @@
   ifNotNUR,
   inputs,
   loadPackages,
+  callPackage,
   ...
 }:
 let
@@ -21,7 +22,13 @@ let
     dsh-turn-rewind = p: if inputs == null then ifNotNUR p else p;
     modlens = p: if inputs == null then ifNotNUR p else p;
   };
+
+  upstreamMeta = callPackage ../../pkgs/_meta { inherit loadPackages; };
 in
 removeAttrs packages [ "_docs" ]
 // {
+  _meta = upstreamMeta // {
+    readme = callPackage ../../downstream/readme.nix { _meta = upstreamMeta; };
+    howto = callPackage ../../downstream/howto.nix { _meta = upstreamMeta; };
+  };
 }

@@ -3,7 +3,7 @@ let
   meta = import ../helpers/meta.nix;
 in
 {
-  key = "xddxdd-nur-packages-nix-cache-attic";
+  key = "dataeraserc-nur-packages-nix-cache-cachix";
   config = {
     nix.settings.substituters = [ meta.cachixUrl ];
     nix.settings.trusted-substituters = [ meta.cachixUrl ];
