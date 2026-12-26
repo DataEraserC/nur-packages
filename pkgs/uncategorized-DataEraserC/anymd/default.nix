@@ -11,18 +11,18 @@
 }:
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "anymd";
-  version = "8.5.19";
+  version = "8.6.0";
 
   src = fetchFromGitHub {
     owner = "SylphxAI";
     repo = "anymd";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-5UCixXSNu2pGY0Tj2JYM0jVbmID8wki5ANSBWOTvPKQ=";
+    hash = "sha256-ZZGkNyCzh/Y3tgUtz3aX0hvSRSTnqKYOVd7URMGgejg=";
   };
   __structuredAttrs = true;
   strictDeps = true;
 
-  cargoHash = "sha256-EsaOav5iqgkZjMSZwHwrOpyHrXF/CrUKCfaIbuefKT8=";
+  cargoHash = "sha256-L7U479af5RxwqlUTN1wcSDmvQEM8t4VHWkHejOo4JG4=";
 
   nativeBuildInputs = [
     cmake

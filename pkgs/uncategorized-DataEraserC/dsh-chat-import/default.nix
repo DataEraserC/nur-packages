@@ -13,16 +13,16 @@ if inputs == null then
 else
   dshPkgs.dsh.buildDshBundle (finalAttrs: {
     pname = "dsh-chat-import";
-    version = "0.26.10";
+    version = "0.27.0";
 
     src = fetchFromGitHub {
       owner = "Nwflower";
       repo = "dsh-chat-import";
       tag = "v${finalAttrs.version}";
-      hash = "sha256-Qi9EXHa1cbrsG8jqERG16lH9mOGQwOSJ8dQgxZwzlAE=";
+      hash = "sha256-aS15nEC9/Vnf6n4nT86p1wkWzD0lv2jQe5ocIVNnwU8=";
     };
 
-    npmDepsHash = "sha256-2HvnsZPOw2VClvumwML46fcRyho6IP0o+0T5eBYjMPU=";
+    npmDepsHash = "sha256-X+rlwKJt8aIogxkeLjViuaynjLQtm8Iu1cvkxt4ldQM=";
 
     doCheck = true;
 

@@ -1,9 +1,9 @@
 { callPackage, ... }:
 (callPackage ../qoder-common.nix { }) {
   pname = "qoder-cn-ide";
-  version = "1.45.0-1797489680";
+  version = "1.46.0-1798098109";
   url = "https://qoder-ide-cn.oss-cn-hangzhou.aliyuncs.com/qoder/release/lastest/qoder-cn-ide_amd64.deb";
-  hash = "sha256-FXjBA5wqwYH5eS5ypyhZKMHzGP6eayxNAXCUJmAEOzs=";
+  hash = "sha256-gZJSVsIKY+N0EPVhUe9LuF7925HE2nwttwMe5R4teXk=";
   appDir = "qoder-cn-ide";
   executable = "qoder-cn-ide";
   desktopName = "qoder-cn-ide.desktop";
