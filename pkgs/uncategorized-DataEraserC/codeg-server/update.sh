@@ -7,11 +7,12 @@ set -euo pipefail
 source "$(dirname "$(readlink -f "$0")")/../../../tools/github-api.sh"
 
 # Codeg publishes a signed server bundle per release: a tarball with the four
-# binaries and the Next.js static export, plus a `.sha256` next to it. The
-# GitHub "latest" release excludes release candidates, which is what the
-# package wants, so one release lookup gives the tag and each checksum gives
-# the bytes. Systems ride on parallel indexed arrays with case dispatch, never
-# on associative arrays whose hyphenated keys treefmt's shfmt would rewrite.
+# binaries, the Next.js static export, and the bundled speech engine directory,
+# plus a `.sha256` next to it. The GitHub "latest" release excludes release
+# candidates, which is what the package wants, so one release lookup gives the
+# tag and each checksum gives the bytes. Systems ride on parallel indexed
+# arrays with case dispatch, never on associative arrays whose hyphenated keys
+# treefmt's shfmt would rewrite.
 DIR="$(dirname "$(readlink -f "$0")")"
 ATTR_PATH="${UPDATE_NIX_ATTR_PATH:-codeg-server}"
 PKG="codeg-server"

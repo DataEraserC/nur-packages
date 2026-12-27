@@ -9,6 +9,7 @@
   openssh,
   curl,
   cacert,
+  vulkan-loader,
 }:
 let
   release = lib.importJSON ./release.json;
@@ -17,9 +18,10 @@ let
     release.${stdenv.hostPlatform.system}
       or (throw "codeg-server: unsupported system ${stdenv.hostPlatform.system}");
 
-  # The archive is a release bundle: four binaries plus the Next.js static
-  # export the server serves. `codeg-mcp` must sit next to `codeg-server`
-  # because the server locates it by exe-sibling lookup.
+  # The archive is a release bundle: four binaries, the Next.js static export
+  # the server serves, and the bundled speech engine directory. `codeg-mcp`
+  # must sit next to `codeg-server` because the server locates it by
+  # exe-sibling lookup; `codeg-speech/codeg-speech` is resolved the same way.
   binaries = [
     "codeg-server"
     "codeg-mcp"
@@ -44,11 +46,13 @@ stdenv.mkDerivation (finalAttrs: {
     makeWrapper
   ];
 
-  # libssl/libcrypto are the only non-base shared libraries the bundle links;
-  # libgcc_s/libm come from the compiler runtime.
+  # libssl/libcrypto are the non-base libraries the server binaries link;
+  # libstdc++/libgcc_s come from the compiler runtime. The bundled speech
+  # engine also has an optional ggml Vulkan backend linking libvulkan.
   buildInputs = [
     openssl
     stdenv.cc.cc.lib
+    vulkan-loader
   ];
 
   sourceRoot = ".";
@@ -64,6 +68,12 @@ stdenv.mkDerivation (finalAttrs: {
     done
 
     cp -a web $out/share/codeg-web
+
+    cp -a codeg-speech $out/libexec/codeg/codeg-speech
+    find $out/libexec/codeg/codeg-speech -type d -exec chmod 755 {} +
+    chmod 755 $out/libexec/codeg/codeg-speech/codeg-speech
+    find $out/libexec/codeg/codeg-speech -type f \
+      ! -path "$out/libexec/codeg/codeg-speech/codeg-speech" -exec chmod 644 {} +
 
     runHook postInstall
   '';
@@ -84,6 +94,12 @@ stdenv.mkDerivation (finalAttrs: {
         }" \
         --set SSL_CERT_FILE "${cacert}/etc/ssl/certs/ca-bundle.crt"
     done
+  '';
+
+  doInstallCheck = true;
+
+  postInstallCheck = ''
+    test -x "$out/libexec/codeg/codeg-speech/codeg-speech"
   '';
 
   passthru.updateScript = [ (toString ./update.sh) ];
