@@ -1,5 +1,6 @@
 {
   lib,
+  coreutils,
   util-linux,
   doubao-cli,
 }:
@@ -12,7 +13,8 @@ doubao-cli.overrideAttrs (old: {
   postInstall = (old.postInstall or "") + ''
     substitute ${./doubao-acp-shared.sh} $out/bin/doubao-acp-shared \
       --replace-fail '@doubao@' "$out/bin/doubao" \
-      --replace-fail '@setsid@' "${lib.getExe' util-linux "setsid"}"
+      --replace-fail '@setsid@' "${lib.getExe' util-linux "setsid"}" \
+      --replace-fail '@mkdir@' "${lib.getExe' coreutils "mkdir"}"
     chmod +x $out/bin/doubao-acp-shared
   '';
 
