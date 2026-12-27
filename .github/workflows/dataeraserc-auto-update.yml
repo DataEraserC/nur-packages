@@ -72,6 +72,7 @@ jobs:
             trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= dataeraserc.cachix.org-1:t0lYPod3nkn0ijiOzjwT57MmBDeJnxVurvV8ZdPpIHo=
 
       - name: Update packages
+        id: update
         continue-on-error: true
         timeout-minutes: 100
         env:
@@ -101,7 +102,9 @@ jobs:
           if [ -f update-results.json ]; then
             SUCCESS=$(jq '[.[] | select(.status == "success")] | length' update-results.json)
             FAILED=$(jq '[.[] | select(.status == "failed")] | length' update-results.json)
-            TOTAL=$((SUCCESS + FAILED))
+            ALLOWED=$(jq '[.[] | select(.status == "allowed-failure")] | length' update-results.json)
+            TOTAL=$((SUCCESS + FAILED + ALLOWED))
+            echo "UPDATE_FAILED_COUNT=$FAILED" >> "$GITHUB_ENV"
             {
               echo "## Update Results"
               echo ""
@@ -112,7 +115,7 @@ jobs:
               # navigate instead of being a pile of anonymous files.
               jq -r 'sort_by(.status != "failed") | .[] | .attrPath as $a | "| \($a) | \(.status) | \(if .status == "failed" then "\($a | gsub("[./]"; "__")).log" else "-" end) |"' update-results.json
               echo ""
-              echo "**Total:** $TOTAL | **Success:** $SUCCESS | **Failed:** $FAILED"
+              echo "**Total:** $TOTAL | **Success:** $SUCCESS | **Failed:** $FAILED | **Allowed failures:** $ALLOWED"
               if [ "$FAILED" -gt 0 ]; then
                 echo ""
                 echo "Failed package logs are in the **update-logs** artifact."
@@ -229,3 +232,20 @@ jobs:
           done
           echo "giving up after 3 push attempts" >&2
           exit 1
+
+      # `continue-on-error` on Update packages keeps the run going long enough
+      # to roll back failed packages, upload logs and commit successful updates.
+      # It also made the whole workflow look green even when packages failed,
+      # so fail the job only at the very end, after those steps have run.
+      - name: Fail if any package update failed
+        if: always()
+        run: |
+          if [ -n "${UPDATE_FAILED_COUNT:-}" ] && [ "$UPDATE_FAILED_COUNT" -gt 0 ]; then
+            echo "::error::$UPDATE_FAILED_COUNT package update(s) failed; see the job summary and update-logs artifact."
+            exit 1
+          fi
+          if [ "${{ steps.update.outcome }}" != "success" ]; then
+            echo "::error::Update packages step ended with outcome '${{ steps.update.outcome }}'."
+            exit 1
+          fi
+          echo "All package updates succeeded."

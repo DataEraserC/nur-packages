@@ -69,6 +69,26 @@ grep -q "rev = \"$NEW_REV\";" "$DEFAULT_NIX" || {
 	echo "codeg-server-nightly: rev rewrite failed" >&2
 	exit 1
 }
+grep -q "hash = \"$SRC_HASH\";" "$DEFAULT_NIX" || {
+	echo "codeg-server-nightly: src hash rewrite failed" >&2
+	exit 1
+}
+grep -q "cargoHash = \"$CARGO_HASH\";" "$DEFAULT_NIX" || {
+	echo "codeg-server-nightly: cargoHash rewrite failed" >&2
+	exit 1
+}
 
-cd "$REPO_ROOT"
-nix build --no-link ".#codeg-server-nightly"
+# The full backend is a large Rust build that exceeds the per-package update
+# timeout (UPDATE_PACKAGE_TIMEOUT=1800s in the auto-update workflow). The
+# hashes were already computed from real FOD builds above; verify only the
+# cheap source FOD here and leave the full closure to the build-cache
+# workflow, which has no per-package timeout. The top-level derivation does
+# not expose `.src`, so build the fetchFromGitHub expression directly.
+nix build --no-link --impure --expr '
+  let pkgs = (builtins.getFlake "'"$REPO_ROOT"'").inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
+  in pkgs.fetchFromGitHub {
+    owner = "spacering-net";
+    repo = "codeg";
+    rev = builtins.getEnv "NEW_REV";
+    hash = builtins.getEnv "SRC_HASH";
+  }'

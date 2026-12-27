@@ -12,7 +12,6 @@
   mihomo,
   openssl,
   xdg-utils,
-  nix-update-script,
   # Kernel profile names, beyond the `web`/`web-desktop`/`desktop` set that
   # src/vault.js admits on its own, that should unlock the sealed EAC lane.
   # Empty by default: the build is then byte-identical to upstream.
@@ -63,16 +62,16 @@ if inputs == null then
 else
   dshPkgs.dsh.buildDshBundle (finalAttrs: {
     pname = "dsh-our-free-model";
-    version = "3.2.6";
+    version = "3.2.7";
 
     src = fetchFromGitHub {
       owner = "Ebony-Vinyl";
       repo = "dsh-our-free-model";
       rev = "v${finalAttrs.version}";
-      hash = "sha256-d9DD661cWWOuSl1KU/o2+Wh82t2irvGrH2sNazpYQHQ=";
+      hash = "sha256-BhcLwsJ8svojqsM/tssf4Bfk1JhzyD7OcuSF4ixBJJk=";
     };
 
-    npmDepsHash = "sha256-aBZija1VZmo7zlliJaHn7ZJUJTyNKiUX09kff575/gc=";
+    npmDepsHash = "sha256-VrTLGmcte6LYKSDbOolRTqgFZNmjIlTZFVyEh6woDOw=";
 
     nativeBuildInputs = [
       git
@@ -111,12 +110,6 @@ else
             sed -i -E "/^  \['(manifest|release)', '(build-manifest|release-e2e)\.mjs'/d" \
               scripts/test-all.mjs
             ! grep -qE "^  \['(manifest|release)', '(build-manifest|release-e2e)\.mjs'" scripts/test-all.mjs
-            substituteInPlace packages/local-hub/agents/tests/run.mjs \
-              --replace-fail "fileURLToPath(new URL('../../../../../../.ofm-task-data/local-hub/cache/b5/', import.meta.url))" "path.join(process.env.TMPDIR, 'ofm-task-data/local-hub/cache/b5')"
-            substituteInPlace packages/local-hub/agents/tests/sandbox.mjs \
-              --replace-fail "fileURLToPath(new URL('../../../../../../.ofm-task-data/local-hub/sandbox-home/b5/', import.meta.url))" "path.join(process.env.TMPDIR, 'ofm-task-data/local-hub/sandbox-home/b5')"
-            substituteInPlace packages/local-hub/agents/tests/run.mjs \
-              --replace-fail "TEMP: cache, TMP: cache, XDG_CONFIG_HOME:" "TEMP: cache, TMP: cache, TMPDIR: cache, XDG_CONFIG_HOME:"
 
             # 3.1.0's aggregate source is CRLF while its signed manifest hashes LF.
             sed -i 's/\r$//' src/aggregate.js
@@ -324,18 +317,7 @@ else
           involvement = "assisted";
         }
       ];
-      updateScript = nix-update-script {
-        attrPath = "dsh-our-free-model";
-        # Upstream also publishes releases with no git tag, which reach the
-        # releases feed as `untagged-<hex>`; nix-update ranks that string above
-        # 2.8.9 and rewrites `version` to it. Require the `v<digits>` tag shape
-        # this package pins, so only a real release is ever picked.
-        extraArgs = [
-          "--flake"
-          "--version-regex"
-          "^v([0-9].*)$"
-        ];
-      };
+      updateScript = [ (toString ./update.sh) ];
     };
 
     meta = {

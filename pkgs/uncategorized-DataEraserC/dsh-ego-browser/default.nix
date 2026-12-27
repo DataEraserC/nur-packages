@@ -13,16 +13,16 @@ if inputs == null then
 else
   dshPkgs.dsh.buildDshBundle (finalAttrs: {
     pname = "dsh-ego-browser";
-    version = "0.17.3";
+    version = "0.18.0";
 
     src = fetchFromGitHub {
       owner = "Fisfzy";
       repo = "dsh-ego-browser";
       tag = "v${finalAttrs.version}";
-      hash = "sha256-GfwYaoTId+NRwWxF/ChBvOokF+HTylg51J62JzJQbC0=";
+      hash = "sha256-TgXKU/Rg7yG46TRI5zZuIQ+VWRDm4AH3Eej0W5zpK38=";
     };
 
-    npmDepsHash = "sha256-ubBZ0bKwi1XUdVnaEN7hv0sJPKS4cHTCYCOc4t66fWY=";
+    npmDepsHash = "sha256-CDU7YOVtewhKZd1RB4ZZv3o+R7yKyhfq0AuQnAbTskU=";
 
     patches = [ ./tests-cross-platform.patch ];
 

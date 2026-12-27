@@ -1,8 +1,7 @@
 diff --git a/src/worker/capture-ffmpeg.ts b/src/worker/capture-ffmpeg.ts
-index 3f2f762..9cf6c1e 100644
 --- a/src/worker/capture-ffmpeg.ts
 +++ b/src/worker/capture-ffmpeg.ts
-@@ -82,7 +82,7 @@ export async function selectEncoder(path: string, requested: string, spawn: Spaw
+@@ -82,7 +82,7 @@
        ? ['-c:v', encoder, '-hw_encoding', '1', '-scenario', 'display_remoting']
        : ['-c:v', encoder]
      const inputArgs = platform === 'win32' && capture?.source
@@ -12,7 +11,6 @@ index 3f2f762..9cf6c1e 100644
      const probe = await runProbe(path, ['-hide_banner', '-loglevel', 'error', ...inputArgs, '-frames:v', '1', ...encoderArgs, '-f', 'null', '-'], spawn, 2000)
      if (probe.ok) return encoder
 diff --git a/tests/login-import.test.ts b/tests/login-import.test.ts
-index 6f6dc45..66d905a 100644
 --- a/tests/login-import.test.ts
 +++ b/tests/login-import.test.ts
 @@ -1,4 +1,5 @@
@@ -21,7 +19,7 @@ index 6f6dc45..66d905a 100644
  import {
    chromiumCandidates,
    detectSystemBrowsers,
-@@ -50,7 +51,7 @@ describe("profilesFromLocalState", () => {
+@@ -50,7 +51,7 @@
      });
      const profiles = profilesFromLocalState(json, "C:\\UD");
      expect(profiles).toHaveLength(2);
@@ -30,133 +28,3 @@ index 6f6dc45..66d905a 100644
      expect(profiles[1].name).toBe("Work");
    });
  
-diff --git a/tests/login-extension.test.ts b/tests/login-extension.test.ts
-index 4f64e30..4b41210 100644
---- a/tests/login-extension.test.ts
-+++ b/tests/login-extension.test.ts
-@@ -1,5 +1,6 @@
- import { describe, expect, it } from 'vitest'
- import { mkdtemp, readFile, rm } from 'node:fs/promises'
-+import { createServer } from 'node:net'
- import { tmpdir } from 'node:os'
- import { join } from 'node:path'
- import {
-@@ -10,11 +11,55 @@ import {
-   receiveExtensionCookies,
-   startLoginExtensionJob,
-   stopLoginExtensionBridge,
--  LOGIN_EXTENSION_PORT,
- } from '../src/login-extension.ts'
- 
--const bridgePort = (): number => Number(process.env.EGO_LOGIN_EXTENSION_PORT) || LOGIN_EXTENSION_PORT
--process.env.EGO_LOGIN_EXTENSION_PORT = '53920'
-+// Every test drives its own loopback port. Sharing one fixed port made this
-+// suite racy: stopLoginExtensionBridge() only calls server.close(), which
-+// drops the listening socket and its keep-alive connections asynchronously, so
-+// the next test listened on the same port while the previous server was still
-+// tearing down - and undici, whose connection pool is keyed by origin
-+// (host:port), still held an idle socket for that origin and reused it
-+// (read ECONNRESET / TypeError: fetch failed under load).
-+const allocated = new Set<number>()
-+
-+async function freshPort(): Promise<number> {
-+  for (let attempt = 0; attempt < 50; attempt++) {
-+    const port = await new Promise<number>((resolve, reject) => {
-+      const probe = createServer()
-+      probe.once('error', reject)
-+      probe.listen(0, '127.0.0.1', () => {
-+        const { port: assigned } = probe.address() as { port: number }
-+        probe.close(() => resolve(assigned))
-+      })
-+    })
-+    if (allocated.has(port)) continue
-+    allocated.add(port)
-+    return port
-+  }
-+  throw new Error('could not allocate a distinct loopback port')
-+}
-+
-+// Point this test's bridge at its own port before anything starts a bridge.
-+async function bridgePort(): Promise<number> {
-+  const port = await freshPort()
-+  process.env.EGO_LOGIN_EXTENSION_PORT = String(port)
-+  return port
-+}
-+
-+// stopLoginExtensionBridge() is fire-and-forget, so wait until the port can be
-+// bound again instead of racing the next test's listen().
-+async function stopBridge(port: number): Promise<void> {
-+  stopLoginExtensionBridge()
-+  for (let attempt = 0; attempt < 200; attempt++) {
-+    const free = await new Promise<boolean>((resolve) => {
-+      const probe = createServer()
-+      probe.once('error', () => resolve(false))
-+      probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(true)))
-+    })
-+    if (free) return
-+    await new Promise((r) => setTimeout(r, 10))
-+  }
-+}
- 
- const cookie = {
-   name: 'sid',
-@@ -54,7 +99,7 @@ describe('login extension bridge (#69 A)', () => {
- 
-   it('rejects a wrong token and resolves filtered cookies for the right one', async () => {
-     const state = await mkdtemp(join(tmpdir(), 'ego-ext-recv-'))
--    const port = 53821
-+    const port = await freshPort()
-     try {
-       const token = await getOrCreateLoginExtensionToken(state)
-       const pending = receiveExtensionCookies({ token, domains: ['example.com'], port, timeoutMs: 8000 })
-@@ -79,7 +124,7 @@ describe('login extension bridge (#69 A)', () => {
- 
-   it('runs a dry-run import through the loopback receiver', async () => {
-     const state = await mkdtemp(join(tmpdir(), 'ego-ext-import-'))
--    const port = bridgePort()
-+    const port = await bridgePort()
-     try {
-       const pending = importLoginCookiesFromExtension({ domains: ['example.com'], dryRun: true, timeoutMs: 8000 })
-       await waitForPing(port)
-@@ -93,14 +138,14 @@ describe('login extension bridge (#69 A)', () => {
-       expect(report).toMatchObject({ ok: true, dryRun: true, source: 'Chrome extension', totalRead: 1, matched: 1, written: 0 })
-       expect(report.domains).toEqual([{ domain: '.example.com', cookies: 1 }])
-     } finally {
--      stopLoginExtensionBridge()
-+      await stopBridge(port)
-       await rm(state, { recursive: true, force: true })
-     }
-   })
- 
-   it('warns when the extension returns zero cookies (#90)', async () => {
-     const state = await mkdtemp(join(tmpdir(), 'ego-ext-zero-'))
--    const port = bridgePort()
-+    const port = await bridgePort()
-     try {
-       const job = await startLoginExtensionJob({ domains: [], dryRun: true, timeoutMs: 5000 })
-       const token = await getOrCreateLoginExtensionToken()
-@@ -116,13 +161,13 @@ describe('login extension bridge (#69 A)', () => {
-       expect(report).toMatchObject({ ok: true, dryRun: true, totalRead: 0, matched: 0 })
-       expect(report.warning).toMatch(/returned 0 cookies/)
-     } finally {
--      stopLoginExtensionBridge()
-+      await stopBridge(port)
-       await rm(state, { recursive: true, force: true })
-     }
-   })
- 
-   it('pairs with a one-time code and lets the extension poll a waiting job', async () => {
--    const port = bridgePort()
-+    const port = await bridgePort()
-     try {
-       const pairing = await createLoginExtensionPairingCode()
-       expect(pairing.ok).toBe(true)
-@@ -145,7 +190,7 @@ describe('login extension bridge (#69 A)', () => {
-       const report = await job.done
-       expect(report).toMatchObject({ ok: true, dryRun: true, totalRead: 1, matched: 1, written: 0 })
-     } finally {
--      stopLoginExtensionBridge()
-+      await stopBridge(port)
-     }
-   })
- })
