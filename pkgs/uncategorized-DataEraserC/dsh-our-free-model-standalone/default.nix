@@ -59,13 +59,13 @@ let
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "dsh-our-free-model-standalone";
-  version = "3.2.6";
+  version = "3.2.8";
 
   src = fetchFromGitHub {
     owner = "Ebony-Vinyl";
     repo = "dsh-our-free-model";
     rev = "v${finalAttrs.version}";
-    hash = "sha256-d9DD661cWWOuSl1KU/o2+Wh82t2irvGrH2sNazpYQHQ=";
+    hash = "sha256-kFv0uFbJfJXNKdGrse0AtWfi66S1rMlwfTtrmZ2oFJA=";
   };
 
   __structuredAttrs = true;
@@ -82,7 +82,7 @@ stdenv.mkDerivation (finalAttrs: {
   env.npmDeps = fetchNpmDeps {
     name = "dsh-our-free-model-standalone-npm-deps";
     inherit (finalAttrs) src;
-    hash = "sha256-aBZija1VZmo7zlliJaHn7ZJUJTyNKiUX09kff575/gc=";
+    hash = "sha256-0tXLFVNWSe2Mj0gES4ya2dQROoNcdicx+1fm2dNP0WA=";
   };
 
   nativeBuildInputs = [

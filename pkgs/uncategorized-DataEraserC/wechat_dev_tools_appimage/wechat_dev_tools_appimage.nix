@@ -4,11 +4,11 @@
   fetchurl,
 }:
 let
-  version = "2.02.2612010-1";
+  version = "2.02.2612020-1";
 
   src = fetchurl {
     url = "https://github.com/msojocs/wechat-web-devtools-linux/releases/download/v${version}/WeChat_Dev_Tools_v${version}_x86_64_linux.AppImage";
-    hash = "sha256-dDwrBzxmenL+LVIF5AO8onZ8WGxFaUMksa4RHbCXNlM=";
+    hash = "sha256-Z9ciFcQFV3BpiR94iX+0rWt19y11sgY2xhne5OBlTic=";
   };
 in
 appimageTools.wrapType2 rec {
