@@ -16,7 +16,6 @@
   mihomo,
   openssl,
   xdg-utils,
-  nix-update-script,
 }:
 let
   # Browser-based suites (feedback-e2e, feedback-plugin-ui and friends)
@@ -59,13 +58,13 @@ let
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "dsh-our-free-model-standalone";
-  version = "3.2.8";
+  version = "3.2.7";
 
   src = fetchFromGitHub {
     owner = "Ebony-Vinyl";
     repo = "dsh-our-free-model";
     rev = "v${finalAttrs.version}";
-    hash = "sha256-kFv0uFbJfJXNKdGrse0AtWfi66S1rMlwfTtrmZ2oFJA=";
+    hash = "sha256-BhcLwsJ8svojqsM/tssf4Bfk1JhzyD7OcuSF4ixBJJk=";
   };
 
   __structuredAttrs = true;
@@ -82,7 +81,7 @@ stdenv.mkDerivation (finalAttrs: {
   env.npmDeps = fetchNpmDeps {
     name = "dsh-our-free-model-standalone-npm-deps";
     inherit (finalAttrs) src;
-    hash = "sha256-0tXLFVNWSe2Mj0gES4ya2dQROoNcdicx+1fm2dNP0WA=";
+    hash = "sha256-VrTLGmcte6LYKSDbOolRTqgFZNmjIlTZFVyEh6woDOw=";
   };
 
   nativeBuildInputs = [
@@ -124,13 +123,6 @@ stdenv.mkDerivation (finalAttrs: {
         sed -i -E "/^  \['(manifest|release)', '(build-manifest|release-e2e)\.mjs'/d" \
           scripts/test-all.mjs
         ! grep -qE "^  \['(manifest|release)', '(build-manifest|release-e2e)\.mjs'" scripts/test-all.mjs
-        substituteInPlace packages/local-hub/agents/tests/run.mjs \
-          --replace-fail "fileURLToPath(new URL('../../../../../../.ofm-task-data/local-hub/cache/b5/', import.meta.url))" "path.join(process.env.TMPDIR, 'ofm-task-data/local-hub/cache/b5')"
-        substituteInPlace packages/local-hub/agents/tests/sandbox.mjs \
-          --replace-fail "fileURLToPath(new URL('../../../../../../.ofm-task-data/local-hub/sandbox-home/b5/', import.meta.url))" "path.join(process.env.TMPDIR, 'ofm-task-data/local-hub/sandbox-home/b5')"
-        substituteInPlace packages/local-hub/agents/tests/run.mjs \
-          --replace-fail "TEMP: cache, TMP: cache, XDG_CONFIG_HOME:" "TEMP: cache, TMP: cache, TMPDIR: cache, XDG_CONFIG_HOME:"
-
         # 3.1.0's aggregate source is CRLF while its signed manifest hashes LF.
         sed -i 's/\r$//' src/aggregate.js
 
@@ -316,15 +308,7 @@ stdenv.mkDerivation (finalAttrs: {
         involvement = "assisted";
       }
     ];
-    # Same untagged-release trap as ../dsh-our-free-model: only `v<digits>`
-    # tags are real releases, and `rev` interpolates the `v` back onto the
-    # version, so the regex must strip it.
-    updateScript = nix-update-script {
-      extraArgs = [
-        "--version-regex"
-        "^v([0-9].*)$"
-      ];
-    };
+    updateScript = [ (toString ./update.sh) ];
   };
 
   meta = {
