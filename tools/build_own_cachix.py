@@ -20,8 +20,8 @@ LOG_DIR = os.environ.get("BUILD_LOG_DIR") or os.path.join(ROOT, "build-logs")
 # (tools/update-package --own via the runner's predicate argument).
 #
 # BUILD_ONLY (env, optional): comma/space separated own-package names. When set,
-# only those packages are built, so a single package (e.g. codeg-server-nightly)
-# can be built and cached without touching unrelated, possibly-broken packages.
+# only those packages are built, so a single package can be built and cached
+# without touching unrelated, possibly-broken packages.
 
 
 def candidates():

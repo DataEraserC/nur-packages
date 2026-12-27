@@ -21,7 +21,6 @@ upstream bug or client behavior) are registered in
 | --- | --- | --- | --- |
 | `DS-NUR-01` | Downstream CI: `dataeraserc-build-cache.yml`, `dataeraserc-auto-update.yml`, `mirror_to_gitee.yml` | active | Build/cache + update only own packages; mirror to Gitee. |
 | `DS-NUR-02` | Own packages under `pkgs/uncategorized-DataEraserC/**` (selected by `helpers/own-packages.nix`) | active | The only packages this fork builds, caches, and updates. |
-| `DS-NUR-03` | `codeg-server-nightly` | temporary (implemented this way for now) | Backend built from `spacering-net/codeg` main HEAD, `web/` reused from the latest release; frontend/backend versions may differ. Switch back to the released package once it includes the ACP `clientInfo` fix (PR #1496). |
 | `DS-NUR-04` | README/howto templates `downstream/readme.nix`, `downstream/howto.nix`, overriding `_meta` from `pkgs/uncategorized-DataEraserC/default.nix` | active | Keeps upstream `pkgs/_meta/*` untouched; `nix build .#_meta.readme` still resolves to the downstream template. |
 
 ## GitHub Actions — enabled (downstream-owned)
@@ -61,5 +60,3 @@ therefore **no `update-nur` step** downstream.
 
 Own packages live under `pkgs/uncategorized-DataEraserC/`; they are the only
 packages this fork builds, caches, and updates. See `helpers/own-packages.nix`.
-`codeg-server-nightly` is currently the one downstream-only package that needs a
-removal note (see `DS-NUR-03` above).
