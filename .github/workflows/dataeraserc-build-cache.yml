@@ -71,6 +71,8 @@ jobs:
           authToken: '${{ secrets.CACHIX_AUTH_TOKEN }}'
 
       - name: Build and push own packages
+        id: build
+        continue-on-error: true
         run: |
           # Per-package logs land here instead of a scratch dir that is deleted
           # on exit, so the upload step below can ship them.
@@ -84,6 +86,7 @@ jobs:
             SUCCESS=$(jq '[.[] | select(.status == "success")] | length' build-results.json)
             FAILED=$(jq '[.[] | select(.status == "failed")] | length' build-results.json)
             TOTAL=$((SUCCESS + FAILED))
+            echo "BUILD_FAILED_COUNT=$FAILED" >> "$GITHUB_ENV"
             {
               echo "## Build Results"
               echo ""
@@ -96,6 +99,12 @@ jobs:
                 echo ""
                 echo "Failed package logs are in the **build-logs** artifact."
               fi
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "## Build Results"
+              echo ""
+              echo "**No build-results.json was produced; see the Build and push own packages step log.**"
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
@@ -116,6 +125,22 @@ jobs:
           name: build-logs
           path: build-logs/
           if-no-files-found: ignore
+
+      # continue-on-error keeps the run going long enough to write the summary
+      # and upload logs even when packages fail. It also made the workflow look
+      # green even when packages failed, so fail the job only at the very end.
+      - name: Fail if any package build failed
+        if: always()
+        run: |
+          if [ -n "${BUILD_FAILED_COUNT:-}" ] && [ "$BUILD_FAILED_COUNT" -gt 0 ]; then
+            echo "::error::$BUILD_FAILED_COUNT package build(s) failed; see the job summary and build-logs artifact."
+            exit 1
+          fi
+          if [ "${{ steps.build.outcome }}" != "success" ]; then
+            echo "::error::Build and push own packages step ended with outcome '${{ steps.build.outcome }}'."
+            exit 1
+          fi
+          echo "All package builds succeeded."
   check-package-meta:
     runs-on: ubuntu-latest
     env:
