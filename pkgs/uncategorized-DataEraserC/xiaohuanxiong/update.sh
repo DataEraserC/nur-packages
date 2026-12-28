@@ -10,21 +10,37 @@ FILE="$(dirname "$(readlink -f "$0")")/default.nix"
 ATTR="${UPDATE_NIX_ATTR_PATH:-xiaohuanxiong}"
 
 # The download endpoint sits behind a CDN/WAF that can return transient 403s
-# to shared CI IPs (or reject HEAD requests). Use a GET without following the
-# redirect, retry with backoff, and surface the response headers on failure.
+# or time out for shared CI IPs. Use a GET without following the redirect,
+# alternate between the bare and www hosts, retry with backoff, and leave
+# curl's stderr/status visible so the next failure is diagnosable (the
+# earlier version discarded both and only logged "failed to resolve").
 latest_url() {
-	local platform="$1" attempt headers location
-	for attempt in 1 2 3 4 5; do
-		headers="$(curl -fsS --max-time 30 -A 'Mozilla/5.0 (X11; Linux x86_64)' \
-			-D - -o /dev/null \
-			"https://xiaohuanxiong.com/download/catalog?platform=${platform}" 2>/dev/null || true)"
-		location="$(printf '%s\n' "$headers" | tr -d '\r' | sed -n 's/^[Ll]ocation: //p' | head -n 1)"
+	local platform="$1" max_attempts=8 attempt host raw status location delay
+	for attempt in $(seq 1 "$max_attempts"); do
+		if [ $((attempt % 2)) -eq 1 ]; then
+			host="https://xiaohuanxiong.com"
+		else
+			host="https://www.xiaohuanxiong.com"
+		fi
+		raw="$(curl -sS --http1.1 --connect-timeout 10 --max-time 30 \
+			-A 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36' \
+			-H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' \
+			-H 'Accept-Language: zh-CN,zh;q=0.9,en;q=0.8' \
+			-H "Referer: ${host}/download" \
+			-D - -o /dev/null -w '\n__HTTP_CODE__:%{http_code}\n' \
+			"${host}/download/catalog?platform=${platform}" || true)"
+		status="$(printf '%s\n' "$raw" | tr -d '\r' | sed -n 's/^__HTTP_CODE__://p' | tail -n 1)"
+		location="$(printf '%s\n' "$raw" | tr -d '\r' | sed -n 's/^[Ll]ocation: //p' | head -n 1)"
 		if [ -n "$location" ]; then
 			printf '%s\n' "$location"
 			return 0
 		fi
-		echo "xiaohuanxiong: failed to resolve ${platform} download URL (attempt ${attempt}/5), retrying" >&2
-		sleep $((attempt * 5))
+		echo "xiaohuanxiong: failed to resolve ${platform} download URL (attempt ${attempt}/${max_attempts}, host ${host#https://}, HTTP ${status:-none})" >&2
+		if [ "$attempt" -lt "$max_attempts" ]; then
+			delay=$((attempt * 5))
+			[ "$delay" -gt 30 ] && delay=30
+			sleep "$delay"
+		fi
 	done
 	return 1
 }
@@ -62,7 +78,7 @@ for url, arch, name in (
     (url_arm64, "aarch64-linux", f"xiaohuanxiong-{new_ver}-arm64.deb"),
 ):
     # The CDN file name is CJK, which Nix rejects as a store path name.
-    for attempt in range(1, 4):
+    for attempt in range(1, 6):
         try:
             h = subprocess.run(
                 ["nix", "store", "prefetch-file", "--name", name, "--json", url],
@@ -70,13 +86,13 @@ for url, arch, name in (
             )
             break
         except subprocess.CalledProcessError as e:
-            if attempt == 3:
+            if attempt == 5:
                 raise
             print(
-                f"xiaohuanxiong: prefetch failed for {name} (attempt {attempt}/3): {e.stderr.strip()}",
+                f"xiaohuanxiong: prefetch failed for {name} (attempt {attempt}/5): {e.stderr.strip()}",
                 file=sys.stderr,
             )
-            time.sleep(attempt * 10)
+            time.sleep(min(attempt * 10, 30))
     new_hash = json.loads(h.stdout)["hash"]
     content, n = re.subn(rf'{arch} = "sha256-[^"]+"', f'{arch} = "{new_hash}"', content)
     assert n == 1, f"{arch} hash line not found"
