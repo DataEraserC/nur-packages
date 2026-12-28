@@ -16,13 +16,13 @@
   webmuxSource ? fetchFromGitHub {
     owner = "mzdluo123";
     repo = "webmux";
-    rev = "92be5fef8eb5da3779762cf9be7bcfff353d522d";
-    hash = "sha256-uwQ2HX728j9StuGCXJerBU9sivCnDqkr0A+nOst73dc=";
+    rev = "56c55e2910bc75992a0d9a0b247bbe3bb8e55a0d";
+    hash = "sha256-YFST/yOVbcACYTlkR2RGuasS6ei8LZ9U3wt6Pbq2WLM=";
   },
 }:
 
 let
-  version = "0.24.0-unstable-2026-12-26";
+  version = "0.24.0-unstable-2026-12-27";
   # `src` must stay the fetchFromGitHub FOD so nix-update/unstableGitUpdater can
   # read its outputHash and bump rev/hash on auto-update. The stale
   # `vitest: "catalog:"` specifier in web/pnpm-lock.yaml (importer "." pins the
@@ -118,7 +118,7 @@ buildGo127Module (finalAttrs: {
   inherit version src;
   __structuredAttrs = true;
   strictDeps = true;
-  vendorHash = "sha256-tbHvbksjkLUzAcdK/jllx1opL1H8TUXUm4gtcbhoyGc=";
+  vendorHash = "sha256-K7KWH/BW46qJ76KdVq/Bjoep/y+kINvgLT5A3pqRpSQ=";
 
   subPackages = [ "cmd/webmux" ];
 
