@@ -203,9 +203,16 @@ else
           # stub is exactly that case, so the variable has to come off for this
           # one suite. Re-run it alone with the variable unset and accept only a
           # clean skip/`OFM_NO_BROWSER` outcome.
-          client-async-locale-ui)
-            if ( unset OFM_PLAYWRIGHT_MODULE OFM_BROWSER_EXECUTABLE; \
-                 node scripts/client-async-locale-ui-test.mjs > "$TMPDIR/$suite.log" 2>&1 ); then
+          #
+          # leaderboard-ui (3.2.8+) also dies from the stub, one step earlier: it
+          # evaluates `chromium?.executablePath()` while picking the binary, so
+          # the stub's throw escapes as an uncaught OFM_NO_BROWSER before its
+          # own "skip … playwright or its browser is not installed" guard. With
+          # the variables gone both suites self-skip and exit 0, so they share
+          # this branch and its `<suite>-test.mjs` script name.
+          client-async-locale-ui | leaderboard-ui)
+            if ( unset OFM_PLAYWRIGHT_MODULE OFM_BROWSER_EXECUTABLE OFM_BROWSER_PATH; \
+                 node scripts/$suite-test.mjs > "$TMPDIR/$suite.log" 2>&1 ); then
               skipped="$skipped $suite"
             else
               echo "checkPhase: $suite failed without the browser variables:" >&2
