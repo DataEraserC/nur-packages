@@ -81,6 +81,26 @@ if [ -z "$exe" ]; then
 	exit 1
 fi
 
+# bdticket.dll's embedded LMDB opens data.mdb with a 10 MB mapsize, but Wine
+# builds the section at the file's real size (8 KB right after install) and then
+# rejects the 10 MB view with STATUS_INVALID_VIEW_SIZE, which surfaces as
+# EACCES(5). StorageKit never signals ready, every "save private key" fails
+# without any I/O, and the client's native auto check-in never runs. Growing the
+# file before launch makes section and view the same size; Windows allows the
+# oversized view and needs no help here.
+#
+# Only an existing store is grown: LMDB has to write the initial 8 KB skeleton
+# itself (a pre-created 10 MB zero file is rejected as MDB_INVALID), so the very
+# first launch after install still fails once and this fixes the next one.
+for store in "$prefix"/drive_c/users/*/AppData/Local/Doubao/"User Data"/bdticket/BDTicketData/data.mdb; do
+	[ -f "$store" ] || continue
+	if [ "$(stat -c%s "$store")" -ge 10485760 ]; then
+		continue
+	fi
+	[ -e "$store.bak" ] || cp -a "$store" "$store.bak" 2>/dev/null || true
+	truncate -s 10485760 "$store" 2>/dev/null || true
+done
+
 cd "$(dirname "$exe")"
 
 # Chromium under Wine renders a blank white window with default GPU

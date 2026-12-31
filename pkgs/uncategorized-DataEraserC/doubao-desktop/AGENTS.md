@@ -103,3 +103,25 @@ DOUBAO_CJK_FONT=$(nix build --no-link --print-out-paths nixpkgs#noto-fonts-cjk-s
   实例机制会激活那个实例。
 - 客户端常驻内存较高（多个 renderer 进程，未限内存时 8–10 GB），低内存参数
   同时降低触发 OOM 的风险。
+
+## 签到失效与票据库（BDTicket）
+
+Wine 下「每日签到」永远不触发，日志持续刷
+`[BDTicket SDK] Generate private key fail: Failed to save private key to storage, type:ree`
+与 `empty ree tssign`，`User Data/bdticket/BDTicketData/data.mdb` 自安装起从不被写入。
+原因不是权限、磁盘或 Wine 版本（10.0、11.0、staging 11.21 现象一致），而是 Win32 section 语义：
+
+- bdticket 内嵌的 LMDB 用 10 MB mapsize 打开只有 8 KB 的 `data.mdb`；
+- `NtCreateSection` 的 `MaximumSize` 为 NULL，section 按文件真实大小建成 8192 字节；
+- `NtMapViewOfSection` 申请 10 MB 视图，Wine 返回 `STATUS_INVALID_VIEW_SIZE (0xC000001F)`
+  （Windows 把超界视图截断到 section 大小，不会报错）；
+- 该 NTSTATUS 折成 `EACCES(5)` 成为 `mdb_env_open` 返回值，`StorageKit::Initialize` 不置就绪位，
+  之后每次保存私钥零 I/O 直接失败。
+
+用 mingw 写 PE 直接调 `bdticket.dll` 的内部 LMDB（`mdb_env_create` RVA `0x136290`、
+`mdb_env_set_mapsize` `0x136338`、`mdb_env_open` `0x1365d5`）即可复现：同一份真实 8 KB 文件
+`rc=5`，`truncate -s 10M` 后 `rc=0`；把 `NtMapViewOfSection` 的 `ViewSize` 夹到 8192 同样 `rc=0`。
+
+启动器因此在启动前把已存在的 `data.mdb` 扩到 10 MB（幂等、只扩不缩、首次改动留 `.bak`）。
+预创建空文件不可行：全零 10 MB 文件被 LMDB 判 `MDB_INVALID(-30793)`，必须由 LMDB 自己先写出
+8 KB 骨架，所以新前缀的第一次启动仍会失败一次，从第二次启动起正常。
