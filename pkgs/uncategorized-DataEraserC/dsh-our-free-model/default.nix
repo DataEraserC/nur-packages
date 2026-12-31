@@ -62,16 +62,16 @@ if inputs == null then
 else
   dshPkgs.dsh.buildDshBundle (finalAttrs: {
     pname = "dsh-our-free-model";
-    version = "3.2.9";
+    version = "3.2.10";
 
     src = fetchFromGitHub {
       owner = "Ebony-Vinyl";
       repo = "dsh-our-free-model";
       rev = "v${finalAttrs.version}";
-      hash = "sha256-eTM6Bv2g0hZDXaQHzYq5TJAklJpdyqFgMRoyccO9xPI=";
+      hash = "sha256-ptccGEI4S8vqmYb1GRgcrFCLBCa19gzA6vu9y4wKxG4=";
     };
 
-    npmDepsHash = "sha256-qoqH1F3PMEX7lJgstyVY84psNZeDe9OC9qs55sjs3II=";
+    npmDepsHash = "sha256-bQl6mnaldLNOLdUQuHuKc2YW310LSKjW9zCbcrDlF2Q=";
 
     nativeBuildInputs = [
       git

@@ -1,11 +1,11 @@
 {
-  "version": "0.226.0",
+  "version": "0.228.0",
   "x86_64-linux": {
-    "url": "https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae-cli/v2/releases/0.226.0/traex-linux-x86_64.tar.gz",
-    "hash": "sha256-+SDmPLDK8kuaY2gzNWyaeWgVZ+K9DNIQDd7TV4qcC2A="
+    "url": "https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae-cli/v2/releases/0.228.0/traex-linux-x86_64.tar.gz",
+    "hash": "sha256-TDJhYPU04RCoAhuS1ztl+exZ5Kr/VljPc9flsyijzjM="
   },
   "aarch64-linux": {
-    "url": "https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae-cli/v2/releases/0.226.0/traex-linux-aarch64.tar.gz",
-    "hash": "sha256-B2plpYKMSaCBc9mvkKBCtljRFVDWhNQ7bWZbNEAMUnU="
+    "url": "https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae-cli/v2/releases/0.228.0/traex-linux-aarch64.tar.gz",
+    "hash": "sha256-cRzf/Od+XClZPNqk6tQGv2EHcWb0ZscTRYiUIih901o="
   }
 }
