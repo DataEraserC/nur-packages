@@ -12,20 +12,20 @@ if inputs == null then
 else
   dshPkgs.dsh.buildDshBundle (finalAttrs: {
     pname = "ds-harness-remote";
-    version = "0.6.13";
+    version = "0.7.0";
 
     # Published npm tarball, immutable per version. The GitHub repository is a
     # pnpm monorepo whose HEAD (and README-pinned 0.6.5) drifts independently of
     # the released plugin; pin the tarball so the bundle is reproducible.
     src = fetchurl {
       url = "https://registry.npmjs.org/ds-harness-remote/-/ds-harness-remote-${finalAttrs.version}.tgz";
-      hash = "sha256-vj37SBjqncGmRvUqkeRvjTUPJNLb/kH0v0Jvq8L6Kec=";
+      hash = "sha256-7FoR+7tuR7pvyaU1zT0E9y6eiywIiAVPWhGWlA0w9yw=";
     };
 
     # Generated from the tarball's package.json with
     # `npm install --legacy-peer-deps --ignore-scripts` after removing its
     # monorepo-only workspace:* devDependencies.
-    npmDepsHash = "sha256-Sf2r6e+Xjae3ziXVgGgf/OsQ/01pFfxoZ/3VO8s5Ec8=";
+    npmDepsHash = "sha256-Pjft2IRxx5aEkRJ8lFxE6XIdBvsdM/5qXTuR3fjgRHg=";
 
     npmFlags = [
       "--legacy-peer-deps"

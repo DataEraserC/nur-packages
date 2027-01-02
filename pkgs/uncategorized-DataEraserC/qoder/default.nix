@@ -1,9 +1,9 @@
 { callPackage, ... }:
 (callPackage ../qoder-app-common.nix { }) {
   pname = "qoder";
-  version = "0.6.13";
+  version = "0.6.14";
   url = "https://download.qoder.com/qoder-app/releases/latest/Qoder-linux-amd64.deb";
-  hash = "sha256-EFBS9wk+IjzeHHfjSfdg4sfKRhQY10Lj44AAnbVyQ3k=";
+  hash = "sha256-Q/KjIxssrW2Jnop8/1r1cxhpd8Ce5597e+bEvKj2a+s=";
   appDir = "Qoder";
   executable = "qoder";
   desktopName = "qoder.desktop";

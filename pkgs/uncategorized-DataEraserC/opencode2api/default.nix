@@ -6,12 +6,12 @@
 }:
 buildGoModule (finalAttrs: {
   pname = "opencode2api";
-  version = "1.5.2";
+  version = "1.5.3";
   src = fetchFromGitHub {
     owner = "jasonxu114514";
     repo = "opencode2api";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-opu8VX7rND3SWyo4cNZnGdlI0OBvEnfICtC4ONlGkfA=";
+    hash = "sha256-KxuQj+Vd6ym5QiFo8Mx83Ef0h3iYOSzNB5LLUJLfI84=";
   };
   vendorHash = "sha256-MWF1L41tS2V5VbfRUocch2k/TrN1y+8hr1wq9y1+dMg=";
 

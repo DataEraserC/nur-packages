@@ -1,6 +1,6 @@
 {
   "name": "dsh-cua-sandbox",
-  "version": "0.36.33",
+  "version": "0.36.39",
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"

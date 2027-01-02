@@ -13,18 +13,18 @@
 
 buildNpmPackage (finalAttrs: {
   pname = "omniroute";
-  version = "3.8.56";
+  version = "3.8.57";
 
   src = fetchFromGitHub {
     owner = "diegosouzapw";
     repo = "OmniRoute";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-iVgZFtiBl9RItHH2tGC0fyhXYQF9MLr3z8tSpvmPK8Q=";
+    hash = "sha256-E2xKq8BA8CtEtSTRFfyhGMODrxTytTAeOHxRbjcGiEs=";
   };
 
   nodejs = nodejs_24;
 
-  npmDepsHash = "sha256-xw8vQTBNU8L7PeBX94ojOd71vFkK40CHySDytUoh3h8=";
+  npmDepsHash = "sha256-pMRAbJvNEEgrZ1pnOT20kECuWH78Nkb6JLbkKE2ps84=";
 
   npmRebuildFlags = [ "--ignore-scripts" ];
   npmFlags = [
